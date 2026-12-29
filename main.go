@@ -24,7 +24,10 @@ const help = `skm — agent skill manager
   skm sync                          also reconcile configured agents
 Config: ~/.config/skm/config.json   Global lock: ~/.skm-lock.json (lockFile)`
 
+const defaultAIConcurrency = 12
+
 type config struct {
+	AIConcurrency int  `json:"aiConcurrency"`
 	DefaultGlobal bool `json:"defaultGlobal"`
 	project       string
 	LockFile      string   `json:"lockFile"`
@@ -151,7 +154,7 @@ func run(argv []string) error {
 	if !filepath.IsAbs(os.Getenv("HOME")) {
 		return errors.New("HOME must be absolute")
 	}
-	c := config{LockFile: "~/.skm-lock.json", Agents: []string{"agents", "claude", "codex"}}
+	c := config{AIConcurrency: defaultAIConcurrency, LockFile: "~/.skm-lock.json", Agents: []string{"agents", "claude", "codex"}}
 	if err := read(expand("~/.config/skm/config.json"), &c); err != nil && !os.IsNotExist(err) {
 		return err
 	}

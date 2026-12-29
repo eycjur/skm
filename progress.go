@@ -9,6 +9,7 @@ import (
 )
 
 type reviewProgress struct {
+	workers     int
 	started     time.Time
 	active      map[int]time.Time
 	done, total int
@@ -68,7 +69,7 @@ func (p *reviewProgress) eta(now time.Time) string {
 	}
 	base, slope := fitReviewTime(p.samples)
 	predict := func(i int) time.Duration { return time.Duration(base + slope*float64(p.chars[i])) }
-	var slots [reviewWorkers]time.Duration
+	slots := make([]time.Duration, p.workers)
 	queued := p.total - p.done - len(p.active)
 	// An unfinished job gives a lower bound, not a completed measurement.
 	// Adjust the predicted workload only while there are jobs left to start.
@@ -135,7 +136,7 @@ func (p *reviewProgress) eta(now time.Time) string {
 		}
 		slots[next] += adjusted(index)
 	}
-	remaining := slices.Max(slots[:])
+	remaining := slices.Max(slots)
 	if remaining <= 0 {
 		return "--"
 	}
@@ -166,12 +167,12 @@ func reviewQueue(jobs []*reviewBatch) ([]int, []int) {
 	return order, chars
 }
 
-func runReviews(w io.Writer, jobs []*reviewBatch, command []string, debug bool) {
+func runReviews(w io.Writer, jobs []*reviewBatch, command []string, concurrency int, debug bool) {
 	if len(jobs) == 0 {
 		return
 	}
 	order, chars := reviewQueue(jobs)
-	p := reviewProgress{started: time.Now(), active: map[int]time.Time{}, total: len(jobs), chars: chars}
+	p := reviewProgress{workers: min(concurrency, len(jobs)), started: time.Now(), active: map[int]time.Time{}, total: len(jobs), chars: chars}
 	var ticks <-chan time.Time
 	if debug || isTerminal(w) {
 		ticker := time.NewTicker(time.Second)
@@ -197,7 +198,7 @@ func runReviews(w io.Writer, jobs []*reviewBatch, command []string, debug bool) 
 	}
 	events := make(chan event)
 	go func() {
-		runWorkers(reviewWorkers, len(jobs), func(i int) {
+		runWorkers(p.workers, len(jobs), func(i int) {
 			events <- event{i, time.Now(), false}
 			jobs[order[i]].run(command)
 			events <- event{i, time.Now(), true}

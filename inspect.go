@@ -173,6 +173,9 @@ func (c config) validate(args []string, s skills) error {
 	if len(items) == 0 {
 		return errors.New("no skills to validate")
 	}
+	if ai && c.AIConcurrency < 1 {
+		return errors.New("aiConcurrency must be a positive integer")
+	}
 	if ai && len(c.AI) == 0 {
 		return errors.New("configure aiCommand first")
 	}
@@ -214,7 +217,7 @@ func (c config) validate(args []string, s skills) error {
 			}
 			jobs = append(jobs, r.batches...)
 		}
-		runReviews(os.Stderr, jobs, c.AI, debug)
+		runReviews(os.Stderr, jobs, c.AI, c.AIConcurrency, debug)
 		reports := make([]skillReport, len(results))
 		for i, r := range results {
 			if r.err != nil {
@@ -261,10 +264,7 @@ func runWorkers(limit, count int, work func(int)) {
 	wg.Wait()
 }
 
-const (
-	reviewWorkers = 8
-	batchBytes    = 384 * 1024
-)
+const batchBytes = 384 * 1024
 
 type reviewBatch struct {
 	name    string

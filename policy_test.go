@@ -127,7 +127,7 @@ func TestReports(t *testing.T) {
 func TestReviewProgress(t *testing.T) {
 	var out strings.Builder
 	jobs := []*reviewBatch{{}, {}}
-	runReviews(&out, jobs, []string{"sh", "-c", "cat >/dev/null; echo FAIL; echo review-reason"}, false)
+	runReviews(&out, jobs, []string{"sh", "-c", "cat >/dev/null; echo FAIL; echo review-reason"}, 2, false)
 	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
 	if len(lines) != 3 || lines[0] != "AI 0.0% (0/2) elapsed 0s" || !strings.HasPrefix(lines[1], "AI 50.0% (1/2) elapsed ") || !strings.HasPrefix(lines[2], "AI 100.0% (2/2) elapsed ") || strings.Contains(out.String(), "ETA") {
 		t.Fatal(out.String())
@@ -163,7 +163,7 @@ func TestDefaultGlobal(t *testing.T) {
 func TestReviewCommandFailure(t *testing.T) {
 	var out strings.Builder
 	b := &reviewBatch{}
-	runReviews(&out, []*reviewBatch{b}, []string{"sh", "-c", "cat >/dev/null; echo rate-limit >&2; exit 2"}, false)
+	runReviews(&out, []*reviewBatch{b}, []string{"sh", "-c", "cat >/dev/null; echo rate-limit >&2; exit 2"}, 1, false)
 	if b.err == nil || b.err.Error() != "exit status 2" || b.report != "rate-limit" || strings.Contains(out.String(), "rate-limit") {
 		t.Fatal(out.String())
 	}

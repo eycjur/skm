@@ -37,7 +37,7 @@ func TestReviewModel(t *testing.T) {
 
 func TestSmoothedETA(t *testing.T) {
 	now := time.Now()
-	p := reviewProgress{started: now, total: 5, chars: []int{-1, -1, -1, 1000, 500}, active: map[int]time.Time{3: now, 4: now}}
+	p := reviewProgress{workers: 8, started: now, total: 5, chars: []int{-1, -1, -1, 1000, 500}, active: map[int]time.Time{3: now, 4: now}}
 	for i := 1; i <= 3; i++ {
 		if strings.Contains(p.line(now), "ETA") {
 			t.Fatal("early estimate", p.done)
@@ -62,8 +62,13 @@ func TestSmoothedETA(t *testing.T) {
 
 func TestQueuedAndOverdueReviews(t *testing.T) {
 	now := time.Now()
-	p := reviewProgress{done: 3, total: 16, chars: []int{-1, -1, -1, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 100}, samples: []reviewSample{{100, 10 * time.Second}, {200, 20 * time.Second}, {300, 30 * time.Second}}}
+	p := reviewProgress{workers: 8, done: 3, total: 16, chars: []int{-1, -1, -1, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 100}, samples: []reviewSample{{100, 10 * time.Second}, {200, 20 * time.Second}, {300, 30 * time.Second}}}
 	if got := p.eta(now); got != "1m0s" {
+		t.Fatal(got)
+	}
+	p.workers = defaultAIConcurrency
+	p.lastUpdate = time.Time{}
+	if got := p.eta(now); got != "40s" {
 		t.Fatal(got)
 	}
 	p.done = 15
@@ -76,11 +81,11 @@ func TestQueuedAndOverdueReviews(t *testing.T) {
 func TestActiveReviewsCorrectEarlyETA(t *testing.T) {
 	now := time.Now()
 	// Three short completions, eight active jobs, and sixteen queued.
-	p := reviewProgress{total: 27, done: 3, chars: make([]int, 27), samples: []reviewSample{{100, 10 * time.Second}, {100, 10 * time.Second}, {100, 10 * time.Second}}, active: map[int]time.Time{}}
+	p := reviewProgress{workers: 8, total: 27, done: 3, chars: make([]int, 27), samples: []reviewSample{{100, 10 * time.Second}, {100, 10 * time.Second}, {100, 10 * time.Second}}, active: map[int]time.Time{}}
 	p.chars[0], p.chars[1], p.chars[2] = -1, -1, -1
 	for i := 3; i < p.total; i++ {
 		p.chars[i] = 100
-		if i < 3+reviewWorkers {
+		if i < 3+p.workers {
 			p.active[i] = now.Add(-20 * time.Second)
 		}
 	}
@@ -104,7 +109,7 @@ func TestDebugReviewLog(t *testing.T) {
 	for i := 1; i <= 4; i++ {
 		jobs = append(jobs, &reviewBatch{name: "demo", Number: i, Skill: strings.Repeat("private-content", i), Paths: []string{"private-path"}})
 	}
-	runReviews(&out, jobs, []string{"sh", "-c", "cat >/dev/null; echo WARN; echo private-report"}, true)
+	runReviews(&out, jobs, []string{"sh", "-c", "cat >/dev/null; echo WARN; echo private-report"}, 2, true)
 	log := out.String()
 	for _, b := range jobs {
 		want := fmt.Sprintf("debug skill=demo batch=%d chars=%d start=", b.Number, b.inputChars())

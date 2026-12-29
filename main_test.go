@@ -430,15 +430,15 @@ func TestReviewChunks(t *testing.T) {
 }
 
 func TestParallelChecks(t *testing.T) {
-	const count = reviewWorkers + 2
+	const count = defaultAIConcurrency + 2
 	entered := make(chan int, count)
 	release := make(chan struct{})
 	done := make(chan struct{})
 	go func() {
-		runWorkers(reviewWorkers, count, func(i int) { entered <- i; <-release })
+		runWorkers(defaultAIConcurrency, count, func(i int) { entered <- i; <-release })
 		close(done)
 	}()
-	for range reviewWorkers {
+	for range defaultAIConcurrency {
 		select {
 		case <-entered:
 		case <-time.After(3 * time.Second):
@@ -448,7 +448,20 @@ func TestParallelChecks(t *testing.T) {
 	}
 	close(release)
 	<-done
-	if len(entered) != count-reviewWorkers {
+	if len(entered) != count-defaultAIConcurrency {
 		t.Fatal("missing checks")
 	}
+}
+
+func TestAIConcurrencyConfig(t *testing.T) {
+	setup(t)
+	put(t, "~/one/SKILL.md", doc("one"))
+	for _, n := range []string{"0", "-1", "1.5"} {
+		put(t, "~/.config/skm/config.json", `{"aiConcurrency":`+n+`,"aiCommand":["echo","PASS"]}`)
+		if err := run([]string{"validate", "--ai", "~/one"}); err == nil || !strings.Contains(err.Error(), "aiConcurrency") {
+			t.Fatal(n, err)
+		}
+	}
+	put(t, "~/.config/skm/config.json", `{"aiConcurrency":1,"aiCommand":["echo","PASS"]}`)
+	must(t, run([]string{"validate", "--ai", "~/one"}))
 }
