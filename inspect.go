@@ -13,7 +13,6 @@ import (
 	"strings"
 	"sync"
 	"syscall"
-	"time"
 	"unicode/utf8"
 
 	"go.yaml.in/yaml/v3"
@@ -257,45 +256,6 @@ const (
 	reviewWorkers = 12
 	batchBytes    = 384 * 1024
 )
-
-func runReviews(w io.Writer, jobs []*reviewBatch, command []string) {
-	if len(jobs) == 0 {
-		return
-	}
-	started := time.Now()
-	done, total := 0, len(jobs)
-	var ticks <-chan time.Time
-	if isTerminal(w) {
-		ticker := time.NewTicker(time.Second)
-		defer ticker.Stop()
-		ticks = ticker.C
-	}
-	show := func() {
-		line := fmt.Sprintf("AI %.1f%% (%d/%d) elapsed %s", 100*float64(done)/float64(total), done, total, time.Since(started).Truncate(time.Second))
-		if ticks == nil {
-			fmt.Fprintln(w, line)
-			return
-		}
-		fmt.Fprintf(w, "\r%-38s", line)
-		if done == total {
-			fmt.Fprintln(w)
-		}
-	}
-	show()
-	completed := make(chan struct{})
-	go runWorkers(reviewWorkers, total, func(i int) {
-		jobs[i].run(command)
-		completed <- struct{}{}
-	})
-	for done < total {
-		select {
-		case <-ticks:
-		case <-completed:
-			done++
-		}
-		show()
-	}
-}
 
 type reviewBatch struct {
 	Skill   string       `json:"skill"`

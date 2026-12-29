@@ -129,7 +129,7 @@ func TestReviewProgress(t *testing.T) {
 	jobs := []*reviewBatch{{}, {}}
 	runReviews(&out, jobs, []string{"sh", "-c", "cat >/dev/null; echo FAIL; echo review-reason"})
 	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
-	if len(lines) != 3 || lines[0] != "AI 0.0% (0/2) elapsed 0s" || !strings.HasPrefix(lines[1], "AI 50.0% (1/2) elapsed ") || !strings.HasPrefix(lines[2], "AI 100.0% (2/2) elapsed ") || strings.Contains(out.String(), "ETA") {
+	if len(lines) != 3 || lines[0] != "AI 0.0% (0/2) elapsed 0s ETA --" || !strings.HasPrefix(lines[1], "AI 50.0% (1/2) elapsed ") || !strings.HasPrefix(lines[2], "AI 100.0% (2/2) elapsed ") || !strings.HasSuffix(lines[2], "ETA 0s") {
 		t.Fatal(out.String())
 	}
 	for _, b := range jobs {
