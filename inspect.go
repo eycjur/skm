@@ -260,53 +260,102 @@ const (
 )
 
 type reviewProgress struct {
-	started       time.Time
-	active        map[int]time.Time
-	done, total   int
-	completedTime time.Duration
-	durations     []time.Duration
+	started     time.Time
+	active      map[int]time.Time
+	done, total int
+	chars       []int // negative once the batch is complete
+	samples     []reviewSample
+}
+
+type reviewSample struct {
+	chars    int
+	duration time.Duration
+}
+
+// Fit duration = intercept + slope * input characters for this run only.
+func fitReviewTime(samples []reviewSample) (intercept, slope float64) {
+	var x, y float64
+	for _, s := range samples {
+		x += float64(s.chars)
+		y += float64(s.duration)
+	}
+	x /= float64(len(samples))
+	y /= float64(len(samples))
+	if len(samples) < 3 {
+		return y, 0
+	}
+	var xx, xy float64
+	for _, s := range samples {
+		dx := float64(s.chars) - x
+		xx += dx * dx
+		xy += dx * (float64(s.duration) - y)
+	}
+	if xx == 0 || xy <= 0 {
+		return y, 0
+	}
+	slope = xy / xx
+	intercept = y - slope*x
+	if intercept < 0 {
+		return y, 0
+	}
+	return intercept, slope
 }
 
 func (p reviewProgress) eta(now time.Time) string {
 	if p.done == p.total {
 		return "0s"
 	}
-	if p.done == 0 {
+	if len(p.samples) == 0 {
 		return "--"
 	}
-	avg := p.completedTime / time.Duration(p.done)
-	// Estimate when each worker next becomes free, then distribute queued jobs.
+	base, slope := fitReviewTime(p.samples)
+	predict := func(i int) time.Duration { return time.Duration(base + slope*float64(p.chars[i])) }
 	var slots [reviewWorkers]time.Duration
 	queued := p.total - p.done - len(p.active)
 	var longest time.Duration
+	overrun := false
 	i := 0
-	for _, start := range p.active {
+	for index, start := range p.active {
 		elapsed := now.Sub(start)
 		longest = max(longest, elapsed)
-		slots[i] = max(0, avg-elapsed)
-		if queued == 0 {
-			// A running job has already outlasted all shorter samples.
+		slots[i] = max(0, predict(index)-elapsed)
+		if queued == 0 && (slope == 0 || slots[i] == 0) {
+			// When no estimate remains, compare with jobs that lasted longer.
 			var sum, count time.Duration
-			for _, duration := range p.durations {
-				if duration > elapsed {
-					sum += duration - elapsed
+			for _, s := range p.samples {
+				if s.duration > elapsed {
+					sum += s.duration - elapsed
 					count++
 				}
 			}
 			if count > 0 {
 				slots[i] = sum / count
+			} else {
+				overrun = true
 			}
 		}
 		i++
 	}
-	if queued == 0 && longest >= slices.Max(p.durations) {
+	if overrun {
+		if longest < time.Second {
+			return "--"
+		}
 		return fmt.Sprintf("-- (longest %s)", longest.Truncate(time.Second))
 	}
-	slices.Sort(slots[:])
-	remaining := slots[reviewWorkers-1] + time.Duration(queued/reviewWorkers)*avg
-	if extra := queued % reviewWorkers; extra > 0 {
-		remaining = max(remaining, slots[extra-1]+time.Duration(queued/reviewWorkers+1)*avg)
+	// Simulate the FIFO queue on the next available worker.
+	for index, size := range p.chars {
+		if _, active := p.active[index]; active || size < 0 {
+			continue
+		}
+		next := 0
+		for k := 1; k < len(slots); k++ {
+			if slots[k] < slots[next] {
+				next = k
+			}
+		}
+		slots[next] += predict(index)
 	}
+	remaining := slices.Max(slots[:])
 	if remaining <= 0 {
 		return "--"
 	}
@@ -321,7 +370,10 @@ func runReviews(w io.Writer, jobs []*reviewBatch, command []string) {
 	if len(jobs) == 0 {
 		return
 	}
-	p := reviewProgress{started: time.Now(), active: map[int]time.Time{}, total: len(jobs)}
+	p := reviewProgress{started: time.Now(), active: map[int]time.Time{}, total: len(jobs), chars: make([]int, len(jobs))}
+	for i, b := range jobs {
+		p.chars[i] = b.inputChars()
+	}
 	var ticks <-chan time.Time
 	if isTerminal(w) {
 		ticker := time.NewTicker(time.Second)
@@ -367,8 +419,10 @@ func runReviews(w io.Writer, jobs []*reviewBatch, command []string) {
 				continue
 			}
 			duration := e.at.Sub(p.active[e.index])
-			p.durations = append(p.durations, duration)
-			p.completedTime += duration
+			if jobs[e.index].err == nil {
+				p.samples = append(p.samples, reviewSample{p.chars[e.index], duration})
+			}
+			p.chars[e.index] = -1
 			delete(p.active, e.index)
 			p.done++
 			show()
@@ -387,6 +441,17 @@ type reviewBatch struct {
 	verdict string
 	report  string
 	err     error
+}
+
+func (b *reviewBatch) inputChars() int {
+	count := utf8.RuneCountInString(reviewPrompt) + utf8.RuneCountInString(b.Skill)
+	for _, path := range b.Paths {
+		count += utf8.RuneCountInString(path)
+	}
+	for _, f := range b.Files {
+		count += utf8.RuneCountInString(f.Path) + utf8.RuneCountInString(f.Text)
+	}
+	return count
 }
 
 func splitReview(files []reviewFile) []*reviewBatch {

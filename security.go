@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -11,12 +12,27 @@ import (
 
 var securityClient = &http.Client{Timeout: 8 * time.Second}
 
+var errRateLimited = errors.New("rate limited")
+
+const githubLimit = "rate limited (GitHub)"
+const auditLimit = "rate limited (skills.sh)"
+
 func lookup(url string, v any) (int, error) {
 	resp, err := securityClient.Get(url)
 	if err != nil {
 		return 0, err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusTooManyRequests {
+		return resp.StatusCode, errRateLimited
+	}
+	if resp.StatusCode == http.StatusForbidden && strings.HasPrefix(url, "https://api.github.com/") {
+		var body struct{ Message string }
+		_ = json.NewDecoder(io.LimitReader(resp.Body, 8192)).Decode(&body)
+		if resp.Header.Get("X-RateLimit-Remaining") == "0" || resp.Header.Get("Retry-After") != "" || strings.Contains(strings.ToLower(body.Message), "rate limit") {
+			return resp.StatusCode, errRateLimited
+		}
+	}
 	if resp.StatusCode != http.StatusOK {
 		return resp.StatusCode, fmt.Errorf("HTTP %d", resp.StatusCode)
 	}
@@ -46,6 +62,9 @@ func githubSignature(j revision) string {
 		}
 	}
 	_, err := lookup("https://api.github.com/repos/"+j.source+"/commits/"+j.ref, &result)
+	if err == errRateLimited {
+		return githubLimit
+	}
 	if err != nil || result.SHA != j.ref {
 		return "unknown"
 	}
@@ -68,6 +87,10 @@ func (r *report) checkAudit(source, name string) {
 		Audits       []struct{ Provider, Slug, Status, RiskLevel string }
 	}
 	code, err := lookup("https://www.skills.sh/api/v1/skills/audit/"+source+"/"+name, &result)
+	if err == errRateLimited {
+		r.audit = auditLimit
+		return
+	}
 	if code == 404 {
 		r.audit = "not audited"
 		return
@@ -131,7 +154,9 @@ func assess(s skills) map[string]report {
 		public[source] = v
 		tasks = append(tasks, func() {
 			code, err := lookup("https://api.github.com/repos/"+source, v)
-			if code == 404 {
+			if err == errRateLimited {
+				v.Visibility = githubLimit
+			} else if code == 404 {
 				v.Visibility = "not public"
 			} else if err != nil {
 				v.Visibility = ""
@@ -152,6 +177,8 @@ func assess(s skills) map[string]report {
 		r := &report{signature: *revisions[revision{x.Source, x.Commit}]}
 		results[n] = r
 		switch public[x.Source].Visibility {
+		case githubLimit:
+			r.audit = githubLimit
 		case "public":
 			tasks = append(tasks, func() { r.checkAudit(x.Source, n) })
 		case "private", "internal", "not public":

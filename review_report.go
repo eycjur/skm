@@ -27,7 +27,7 @@ func statusLabel(w io.Writer, status string) string {
 		return "\033[32m" + status + "\033[0m"
 	case "local":
 		return "\033[36m" + status + "\033[0m"
-	case "WARN", "MEDIUM", "LOW", "unsigned", "unverified":
+	case "WARN", "MEDIUM", "LOW", "unsigned", "unverified", "rate limited":
 		return "\033[33m" + status + "\033[0m"
 	case "FAIL", "ERROR", "CRITICAL", "HIGH":
 		return "\033[31m" + status + "\033[0m"

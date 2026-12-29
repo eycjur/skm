@@ -76,9 +76,15 @@ func printList(w io.Writer, s skills, reports map[string]report, verbose bool) {
 	}
 	rows := [][4]string{{"SKILL", "AUDIT", "SIGNATURE", "SOURCE"}}
 	agents := s[order[0]].Agents
-	warnings := 0
+	warnings, limited := 0, 0
+	var github, skillsSH bool
 	for _, n := range order {
 		x, r := s[n], reports[n]
+		if r.signature == githubLimit || r.audit == githubLimit || r.audit == auditLimit {
+			limited++
+			github = github || r.signature == githubLimit || r.audit == githubLimit
+			skillsSH = skillsSH || r.audit == auditLimit
+		}
 		if !slices.Equal(agents, x.Agents) {
 			agents = nil
 		}
@@ -93,7 +99,21 @@ func printList(w io.Writer, s skills, reports map[string]report, verbose bool) {
 		}
 		rows = append(rows, [4]string{n, audit, sig, x.Source})
 	}
-	fmt.Fprintf(w, "%d skills  ·  %d with warnings\n", len(s), warnings)
+	fmt.Fprintf(w, "%d skills", len(s))
+	if warnings > 0 || limited == 0 {
+		fmt.Fprintf(w, "  ·  %d with warnings", warnings)
+	}
+	if limited > 0 {
+		var services []string
+		if github {
+			services = append(services, "GitHub")
+		}
+		if skillsSH {
+			services = append(services, "skills.sh")
+		}
+		fmt.Fprintf(w, "  ·  %d rate limited (%s)", limited, strings.Join(services, ", "))
+	}
+	fmt.Fprintln(w)
 	if len(agents) > 0 {
 		fmt.Fprintln(w, "Agents:", strings.Join(agents, ", "))
 	}

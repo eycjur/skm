@@ -40,7 +40,7 @@ Append `@TAG` or `@SHA` (40 characters) to select a GitHub revision. The lockfil
 | `skm self-update` / `skm upgrade` | Update skm itself. |
 | `skm help` / `skm --help` | Show help. |
 
-skm displays GitHub signature status and links to [skills.sh](https://skills.sh) audit warnings. Only public GitHub repositories and their skill names are sent to skills.sh. Reports may cover a different commit. Warnings do not block installation.
+skm displays GitHub signature status and links to [skills.sh](https://skills.sh) audit warnings. Rate limits are labeled with the affected service. Only public GitHub repositories and their skill names are sent to skills.sh. Reports may cover a different commit. Warnings do not block installation.
 
 ## Configuration
 
@@ -92,7 +92,7 @@ For dotfiles, run `skm install -g` on each machine and `skm sync -g` after chang
 }
 ```
 
-skm reviews up to 12 batches in parallel. Each receives the full `SKILL.md`, a file list, and up to about 384 KiB of other text. Terminal progress refreshes every second with elapsed time and estimated time remaining. For the last running batches, ETA uses completed batches that took longer than the current elapsed time. If none did, skm shows the longest active runtime instead. Set `NO_COLOR=1` to disable status colors.
+skm reviews up to 12 batches in parallel. Each receives the full `SKILL.md`, a file list, and up to about 384 KiB of other text. Terminal progress refreshes every second with elapsed time and estimated time remaining. ETA estimates fixed overhead and time per input character from completed batches in the current run. It uses average timings until a usable trend emerges. Set `NO_COLOR=1` to disable status colors.
 
 The summary counts each skill once at its highest severity. Details group findings by `FAIL`, `ERROR`, then `WARN`. A skill can appear in multiple groups, each with its own finding count. Passing skills appear only in the summary. Binary files are excluded from AI review. A pass covers only the reviewed text.
 
