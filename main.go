@@ -61,6 +61,11 @@ func read(path string, v any) error {
 	if err != nil {
 		return err
 	}
+	if _, ok := v.(*config); ok {
+		if err = stripComments(b); err != nil {
+			return fmt.Errorf("%s: %w", path, err)
+		}
+	}
 	if err = json.Unmarshal(b, v); err != nil {
 		return fmt.Errorf("%s: %w", path, err)
 	}

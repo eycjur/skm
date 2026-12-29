@@ -17,11 +17,13 @@ skm --help
 
 ## dotfiles で管理する
 
-`~/.config/skm/config.json` に次の設定を保存します。設定ファイル自体も dotfiles からリンクできます。
+`~/.config/skm/config.json` に次の設定を保存します。通常の JSON に加え、拡張子はそのままで行コメント（`//`）とブロックコメント（`/* … */`）を使えます。末尾のカンマは使えません。`.skm-lock.json` はコメントなしの JSON です。
 
-```json
+```jsonc
 {
+  // dotfiles で端末間の設定を共有する
   "lockFile": "~/dotfiles/.skm-lock.json",
+  /* スキルの配置先 */
   "agents": ["agents", "claude", "codex"]
 }
 ```

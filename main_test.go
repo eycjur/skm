@@ -155,3 +155,34 @@ func TestValidation(t *testing.T) {
 		t.Fatal("ignored AI rejection")
 	}
 }
+
+func TestConfigComments(t *testing.T) {
+	setup(t)
+	const path = "~/.config/skm/config.json"
+	put(t, path, `// settings
+{
+  "lockFile": "~/dotfiles/.skm-lock.json", /* multi
+  line */ "agents": ["claude" /*, "codex" */],
+  "aiCommand": ["https://example.org/*x*/", "a\"//b", "c\\"] // comment
+}// end`)
+	var c config
+	must(t, read(expand(path), &c))
+	if strings.Join(c.AI, "|") != `https://example.org/*x*/|a"//b|c\` {
+		t.Fatal(c.AI)
+	}
+	put(t, "~/one/SKILL.md", doc("one"))
+	execute(t, "add", "~/one")
+	if got := load(t, "~/dotfiles/.skm-lock.json")["one"].Agents; len(got) != 1 || got[0] != "claude" {
+		t.Fatal(got)
+	}
+	put(t, "~/dotfiles/.skm-lock.json", `{"version":1,/* invalid */"skills":{}}`)
+	if run([]string{"list"}) == nil {
+		t.Fatal("accepted comment in lock")
+	}
+	for _, bad := range []string{`{} /* open`, `{"agents":["claude"],}`, `{"x":1/**/2}`} {
+		put(t, path, bad)
+		if read(expand(path), &c) == nil {
+			t.Fatalf("accepted %s", bad)
+		}
+	}
+}
