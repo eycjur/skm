@@ -1,0 +1,157 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func setup(t *testing.T) {
+	t.Helper()
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+}
+func must(t *testing.T, e error) {
+	t.Helper()
+	if e != nil {
+		t.Fatal(e)
+	}
+}
+func execute(t *testing.T, args ...string) { t.Helper(); must(t, run(args)) }
+func put(t *testing.T, p, b string) {
+	t.Helper()
+	p = expand(p)
+	must(t, os.MkdirAll(filepath.Dir(p), 0755))
+	must(t, os.WriteFile(p, []byte(b), 0644))
+}
+func doc(n string) string {
+	return "---\nname: " + n + "\ndescription: >\n  Test description\n---\nInstructions\n"
+}
+func load(t *testing.T, path string) skills {
+	t.Helper()
+	var l lock
+	must(t, read(expand(path), &l))
+	return l.Skills
+}
+func TestLocal(t *testing.T) {
+	setup(t)
+	const conf = "~/.config/skm/config.json"
+	const path = "~/dotfiles/.skm-lock.json"
+	put(t, conf, `{"lockFile":"~/dotfiles/.skm-lock.json"}`)
+	put(t, "~/one/SKILL.md", doc("one"))
+	put(t, "~/two/SKILL.md", doc("two"))
+	execute(t, "add", "~/one", "~/two")
+	if x := load(t, path)["one"]; x.Source != "~/one" || len(x.Agents) != 3 {
+		t.Fatal(x)
+	}
+	for _, a := range []string{"agents", "claude", "codex"} {
+		target, e := os.Readlink(filepath.Join(agentDir(a), "one"))
+		must(t, e)
+		if target != expand("~/one") {
+			t.Fatal(target)
+		}
+	}
+	p := expand("~/.claude/skills/one")
+	info, e := os.Lstat(p)
+	must(t, e)
+	put(t, conf, `{"lockFile":"~/dotfiles/.skm-lock.json","agents":["claude","cursor"]}`)
+	execute(t, "install")
+	if _, e = os.Stat(expand("~/.cursor")); !os.IsNotExist(e) {
+		t.Fatal("install ignored lock")
+	}
+	execute(t, "sync")
+	now, e := os.Lstat(p)
+	must(t, e)
+	if !os.SameFile(now, info) {
+		t.Fatal("unchanged link replaced")
+	}
+	if _, e = os.Lstat(expand("~/.codex/skills/one")); !os.IsNotExist(e) {
+		t.Fatal("stale link")
+	}
+	must(t, os.Remove(p))
+	execute(t, "install")
+	_, e = os.Stat(p)
+	must(t, e)
+	execute(t, "delete", "one")
+	execute(t, "remove", "two")
+	if _, e = os.Lstat(p); !os.IsNotExist(e) {
+		t.Fatal("not removed")
+	}
+	_, e = os.Stat(expand("~/one/SKILL.md"))
+	must(t, e)
+}
+func TestGit(t *testing.T) {
+	setup(t)
+	dir := expand("~/repo")
+	put(t, "~/repo/skills/foo/SKILL.md", doc("foo"))
+	put(t, "~/repo/skills/bar/SKILL.md", doc("bar"))
+	put(t, "~/.gitconfig", "[url \"file://"+dir+"\"]\n insteadOf = https://github.com/test/repo.git\n")
+	commit := func() {
+		_, e := git(dir, "add", ".")
+		must(t, e)
+		_, e = git(dir, "-c", "user.name=test", "-c", "user.email=test@example.org", "commit", "-qm", "test")
+		must(t, e)
+	}
+	_, e := git(dir, "init", "-q")
+	must(t, e)
+	commit()
+	execute(t, "add", "test/repo", "-s", "foo")
+	const path = "~/.skm-lock.json"
+	s := load(t, path)
+	x := s["foo"]
+	if len(s) != 1 || !sha.MatchString(x.Commit) {
+		t.Fatal(s)
+	}
+	execute(t, "update", "foo")
+	put(t, "~/repo/skills/foo/SKILL.md", doc("foo")+"changed")
+	commit()
+	must(t, os.RemoveAll(expand("~/.local/share/skm/repos")))
+	execute(t, "install")
+	b, e := os.ReadFile(expand("~/.agents/skills/foo/SKILL.md"))
+	must(t, e)
+	if string(b) != doc("foo") {
+		t.Fatal("wrong pin")
+	}
+	execute(t, "update")
+	if load(t, path)["foo"].Commit == x.Commit {
+		t.Fatal("unchanged pin")
+	}
+	must(t, os.Rename(dir, dir+"-offline"))
+	execute(t, "install")
+}
+func TestImport(t *testing.T) {
+	setup(t)
+	put(t, "~/old", `{"skills":{"one":{"sourceType":"local","source":"/old/skills"},"two":{"sourceType":"github","source":"test/repo","skillPath":"skills/two/SKILL.md","commit":"`+strings.Repeat("a", 40)+`"}}}`)
+	execute(t, "import", "~/old", "~/dotfiles/skills")
+	s := load(t, "~/.skm-lock.json")
+	if s["one"].Source != "~/dotfiles/skills" || s["two"].Path != "skills/two" {
+		t.Fatal(s)
+	}
+	if run([]string{"import", "~/old"}) == nil {
+		t.Fatal("overwrote lock")
+	}
+}
+func TestValidation(t *testing.T) {
+	setup(t)
+	put(t, "~/one/SKILL.md", doc("../escape"))
+	if run([]string{"add", "~/one"}) == nil {
+		t.Fatal("invalid name accepted")
+	}
+	put(t, "~/one/SKILL.md", doc("one"))
+	put(t, "~/.claude/skills/one", "manual")
+	if run([]string{"add", "~/one"}) == nil {
+		t.Fatal("overwrote unmanaged path")
+	}
+	b, e := os.ReadFile(expand("~/.claude/skills/one"))
+	must(t, e)
+	if string(b) != "manual" {
+		t.Fatal("lost file")
+	}
+	put(t, "~/.config/skm/config.json", `{"aiCommand":["sh","-c","grep -q Instructions && echo PASS"]}`)
+	execute(t, "validate", "--ai", "~/one")
+	put(t, "~/.config/skm/config.json", `{"aiCommand":["echo","FAIL"]}`)
+	if run([]string{"validate", "--ai", "~/one"}) == nil {
+		t.Fatal("ignored AI rejection")
+	}
+}
