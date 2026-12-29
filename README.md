@@ -63,7 +63,34 @@ skm validate frontend-design
 
 `skm validate` はローカルで `SKILL.md` の名前・説明・本文を検査します。AI は使用しません。
 
-`skm validate --ai 名前` では、情報流出、破壊的操作、権限昇格、プロンプトインジェクションなども AI に確認させます。既定のモデルはありません。例えばローカルの Ollama を使う場合は `config.json` に `"aiCommand": ["ollama", "run", "qwen3:8b"]` を追加します。
+`skm validate --ai 名前` では、情報流出、破壊的操作、権限昇格、プロンプトインジェクションなども AI に確認させます。既定のモデルはありません。使用する CLI にログインし、次のどちらかの `aiCommand` を `~/.config/skm/config.json` に追加してください。
+
+**[Codex CLI](https://developers.openai.com/codex/cli/reference/)**
+
+```json
+{
+  "aiCommand": [
+    "codex", "exec", "--ephemeral", "--skip-git-repo-check",
+    "--ignore-user-config", "--sandbox", "read-only",
+    "--disable", "shell_tool", "--disable", "apps", "--disable", "hooks",
+    "-c", "web_search=\"disabled\"", "-"
+  ]
+}
+```
+
+**[Claude Code](https://code.claude.com/docs/en/cli-reference)**
+
+```json
+{
+  "aiCommand": [
+    "claude", "-p", "--tools", "", "--strict-mcp-config",
+    "--disable-slash-commands", "--no-session-persistence",
+    "--setting-sources", "user"
+  ]
+}
+```
+
+Claude Code の `--tools` 直後の空文字列は、組み込みツールを無効にするために必要です。ローカルの Ollama を使う場合は `"aiCommand": ["ollama", "run", "qwen3:8b"]` と指定します。
 
 - `--ai` は指定コマンドに **SKILL.md 全文** を渡します。ファイル自体がシンボリックリンクの場合は送信を拒否します。
 - コマンドは利用者の権限で動作し、skm は実行環境を隔離しません。送信先を確認し、ツール実行機能のない信頼できるモデルを使ってください。
