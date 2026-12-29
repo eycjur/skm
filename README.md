@@ -39,14 +39,12 @@ skm validate frontend-design
 ```jsonc
 {
   "lockFile": "~/dotfiles/.skm-lock.json",
-  // 既定の配置先。必要なディレクトリは自動作成
-  "agents": ["agents", "claude", "codex"]
+  // 配置先のディレクトリは自動作成
+  "agents": ["agents", "claude", "codex", "grok", "~/.gemini/config/skills"]
 }
 ```
 
 - 既定の配置先は `~/.agents/skills`、`~/.claude/skills`、`~/.codex/skills` です。
-- [Grok の Agents Window（旧 Cursor）](https://docs.grok.com/build/agents-window/help/customization/skills) はローカルで既定の `agents` を読み込みます。`cursor`（`~/.cursor/skills`）も使えます。[ターミナル版](https://docs.grok.com/build/features/skills-plugins-marketplaces) には `grok`（`~/.grok/skills`）を追加します。
-- [Antigravity（agy）](https://antigravity.google/docs/cli/gcli-migration/) はアプリと CLI 共通の `~/.gemini/config/skills` を指定します。ほかの配置先も `~/` から始まるパスか絶対パスで指定できます。
 - 設定では `//` と `/* … */` が使えます。末尾のカンマと lock 内のコメントは使えません。
 - 設定、lock、ローカルスキルを Git で共有し、各端末のセットアップで `skm install` を実行します。ホーム配下のパスは `~/` 形式で保存されます。
 
