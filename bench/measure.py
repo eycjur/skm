@@ -48,7 +48,7 @@ for i in range(5):
         lock = home / "dotfiles/.skm-lock.json"
         config = {"lockFile": "~/dotfiles/.skm-lock.json", "agents": agents}
         conf.write_text(json.dumps(config))
-        run(None, "import", (dotfiles / ".skill-lock.json").resolve(), "~/dotfiles/skills")
+        lock.write_bytes(Path(__file__).with_name("skm-lock.json").read_bytes())
         skills = json.loads(lock.read_text())["skills"]
         names = set(skills)
         repos = {(x["source"], x["commit"]) for x in skills.values() if "commit" in x}

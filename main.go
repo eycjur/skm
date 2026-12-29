@@ -20,7 +20,6 @@ const help = `skm — agent skill manager
   skm validate [--ai] [NAME|PATH...]
   skm install                       restore locked commits and agents
   skm sync                          also reconcile configured agents
-  skm import OLD_LOCK [LOCAL_ROOT]  convert npx skills lock only
 Config: ~/.config/skm/config.json   Lock: ~/.skm-lock.json (lockFile)`
 
 type config struct {
@@ -149,12 +148,10 @@ func run(argv []string) error {
 	}
 	l := lock{}
 	err = read(c.LockFile, &l)
-	if os.IsNotExist(err) && (cmd == "add" || cmd == "import" || cmd == "validate" || cmd == "list") {
+	if os.IsNotExist(err) && (cmd == "add" || cmd == "validate" || cmd == "list") {
 		l = lock{1, skills{}}
 	} else if err != nil {
 		return err
-	} else if cmd == "import" {
-		return fmt.Errorf("%s already exists", c.LockFile)
 	}
 	if l.Version != 1 || l.Skills == nil {
 		return errors.New("invalid .skm-lock.json")
@@ -173,14 +170,6 @@ func run(argv []string) error {
 			fmt.Printf("%s\t%s\t%s\t%s\n", n, x.Source, x.Commit, strings.Join(x.Agents, ","))
 		}
 		return nil
-	case "import":
-		if err = c.convert(args, s); err != nil {
-			return err
-		}
-		if err = s.check(); err != nil {
-			return err
-		}
-		return write(c.LockFile, l)
 	case "validate":
 		return c.validate(args, s)
 	case "add", "update":

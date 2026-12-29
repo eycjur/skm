@@ -34,7 +34,7 @@ skm validate frontend-design
 
 ## dotfiles で共有する
 
-既定の lock は `~/.skm-lock.json` です。dotfiles に置く場合は、**初回の追加・移行前に** `~/.config/skm/config.json` を作成します。
+既定の lock は `~/.skm-lock.json` です。dotfiles に置く場合は、**初回の追加前に** `~/.config/skm/config.json` を作成します。
 
 ```jsonc
 {
@@ -44,7 +44,9 @@ skm validate frontend-design
 }
 ```
 
-- 既定の配置先は `~/.agents/skills`、`~/.claude/skills`、`~/.codex/skills` です。`cursor`、`grok`、`~/` から始まるパス、絶対パスも使えます。
+- 既定の配置先は `~/.agents/skills`、`~/.claude/skills`、`~/.codex/skills` です。
+- [Grok の Agents Window（旧 Cursor）](https://docs.grok.com/build/agents-window/help/customization/skills) はローカルで既定の `agents` を読み込みます。`cursor`（`~/.cursor/skills`）も使えます。[ターミナル版](https://docs.grok.com/build/features/skills-plugins-marketplaces) には `grok`（`~/.grok/skills`）を追加します。
+- [Antigravity（agy）](https://antigravity.google/docs/cli/gcli-migration/) はアプリと CLI 共通の `~/.gemini/config/skills` を指定します。ほかの配置先も `~/` から始まるパスか絶対パスで指定できます。
 - 設定では `//` と `/* … */` が使えます。末尾のカンマと lock 内のコメントは使えません。
 - 設定、lock、ローカルスキルを Git で共有し、各端末のセットアップで `skm install` を実行します。ホーム配下のパスは `~/` 形式で保存されます。
 
@@ -54,21 +56,11 @@ skm validate frontend-design
 
 端末ごとのリンク情報と取得済みコミットは `~/.local/share/skm/` に残ります。管理対象の lock は端末ごとに1つです。切り替えると、以前の lock にしかない管理リンクは解除されます。
 
-### npx skills から移行する
-
-```sh
-skm import ~/dotfiles/.skill-lock.json ~/dotfiles/skills
-skm list
-skm install
-```
-
-`import` は旧 lock の `commit` と `skillPath` を引き継ぎ、新しい lock を作ります。第2引数はローカルスキルの親ディレクトリです。省略すると元のパスを使います。旧ツールの同名ディレクトリやリンクと衝突した場合は、内容を確認して退避してから `install` を再実行してください。
-
 ## 検証
 
-`skm validate` は全件の `SKILL.md` の名前・説明・本文を確認します。名前やパスで対象を絞れます。
+`skm validate` は AI を使わず、全件の `SKILL.md` の名前・説明・本文を確認します。名前やパスで対象を絞れます。
 
-AI にも確認させる場合は、設定に `"aiCommand": ["ollama", "run", "qwen3:8b"]` などを追加し、`skm validate --ai` を実行します。指定コマンドに`SKILL.md` 全文を渡すため、送信先と実行権限を確認してください。先頭行が `PASS` の場合のみ成功します。付属スクリプトは検査しません。
+`--ai` を付けたときだけ、`aiCommand` で指定した外部コマンドを呼び出します。既定のモデルはありません。例えば Ollama を使う場合は、設定に `"aiCommand": ["ollama", "run", "qwen3:8b"]` を追加し、`skm validate --ai` を実行します。指定コマンドに `SKILL.md` 全文を渡すため、送信先と実行権限を確認してください。先頭行が `PASS` の場合のみ成功します。付属スクリプトは検査しません。
 
 ## 実測値
 
@@ -81,11 +73,11 @@ v0.1.3 · Linux arm64 · Git 2.53.0 · [dotfiles](https://github.com/eycjur/dotf
 | `sync` で Cursor を追加（24リンク作成） | 30 | 2.05 ms | 1.75–2.39 ms |
 | ローカル6件の `add`（18リンク作成） | 30 | 0.94 ms | 0.89–1.21 ms |
 
-CLI の起動から終了までを計測し、各回のリンク数と参照先を確認しました。初回は skm のキャッシュが空の状態で、GitHub との通信時間を含みます。回線や端末によって結果は変わります。旧 lock の変換時間は含みません。
+CLI の起動から終了までを計測し、各回のリンク数と参照先を確認しました。初回は skm のキャッシュが空の状態で、GitHub との通信時間を含みます。回線や端末によって結果は変わります。
 
 初回の中央値は [v0.1.1](bench/v0.1.1.csv) で13.48秒、[v0.1.2](bench/v0.1.2.csv) で4.80秒でした。
 
-[測定記録](bench/v0.1.3.csv) · [再現用スクリプト](bench/measure.py)（`python3 bench/measure.py "$(command -v skm)" ~/dotfiles`）
+[測定記録](bench/v0.1.3.csv) · [測定用 lock](bench/skm-lock.json) · [再現用スクリプト](bench/measure.py)（`python3 bench/measure.py "$(command -v skm)" ~/dotfiles`）
 
 ## 開発・ライセンス
 

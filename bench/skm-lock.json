@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "skills": {
+    "analysis-report-artifact": {"source": "~/dotfiles/skills", "path": "analysis-report-artifact", "agents": ["agents", "claude", "codex"]},
+    "brag": {"source": "latent-spaces/brag", "commit": "06379432a9243c951dfcc051153be18d2d261044", "path": "skills/brag", "agents": ["agents", "claude", "codex"]},
+    "brag-slim": {"source": "latent-spaces/brag", "commit": "06379432a9243c951dfcc051153be18d2d261044", "path": "skills/brag-slim", "agents": ["agents", "claude", "codex"]},
+    "cf-cli": {"source": "cloudflare/skills", "commit": "8ebf273daf72906e3f9b2cef5ec3c3e3e3fe7d96", "path": "skills/cf-cli", "agents": ["agents", "claude", "codex"]},
+    "chrome-extensions": {"source": "GoogleChrome/modern-web-guidance", "commit": "f86bda736bdb4cf7391e097b74adb0c2c8b700d0", "path": "skills/chrome-extensions", "agents": ["agents", "claude", "codex"]},
+    "cloudflare": {"source": "cloudflare/skills", "commit": "8ebf273daf72906e3f9b2cef5ec3c3e3e3fe7d96", "path": "skills/cloudflare", "agents": ["agents", "claude", "codex"]},
+    "drawio-skill": {"source": "Agents365-ai/drawio-skill", "commit": "29d31383a52a0b0093455e20690a77fb15d77bcb", "path": "skills/drawio-skill", "agents": ["agents", "claude", "codex"]},
+    "durable-objects": {"source": "cloudflare/skills", "commit": "8ebf273daf72906e3f9b2cef5ec3c3e3e3fe7d96", "path": "skills/durable-objects", "agents": ["agents", "claude", "codex"]},
+    "frontend-design": {"source": "anthropics/skills", "commit": "c82f95bc9d46711013adb11f692bcd915f559ce0", "path": "skills/frontend-design", "agents": ["agents", "claude", "codex"]},
+    "imozuru": {"source": "MaryCache/imozuru", "commit": "e9088064ea1ad4bd714d65791c9619a1a856e14b", "path": "skills/imozuru", "agents": ["agents", "claude", "codex"]},
+    "ios-app-setup": {"source": "~/dotfiles/skills", "path": "ios-app-setup", "agents": ["agents", "claude", "codex"]},
+    "modern-web-guidance": {"source": "GoogleChrome/modern-web-guidance", "commit": "f86bda736bdb4cf7391e097b74adb0c2c8b700d0", "path": "skills/modern-web-guidance", "agents": ["agents", "claude", "codex"]},
+    "natural-japanese": {"source": "coji/natural-japanese", "commit": "840bd400cbcb64c8b64d492a144da54fc05776c5", "path": "skills/natural-japanese", "agents": ["agents", "claude", "codex"]},
+    "notion-page-editing": {"source": "~/dotfiles/skills", "path": "notion-page-editing", "agents": ["agents", "claude", "codex"]},
+    "pptx": {"source": "anthropics/skills", "commit": "c82f95bc9d46711013adb11f692bcd915f559ce0", "path": "skills/pptx", "agents": ["agents", "claude", "codex"]},
+    "remotion-best-practices": {"source": "remotion-dev/skills", "commit": "5aa7ec5dea3e3f8dcb97345393b05a4f43648e1a", "path": "skills/remotion-best-practices", "agents": ["agents", "claude", "codex"]},
+    "review-pr": {"source": "~/dotfiles/skills", "path": "review-pr", "agents": ["agents", "claude", "codex"]},
+    "sbx": {"source": "~/dotfiles/skills", "path": "sbx", "agents": ["agents", "claude", "codex"]},
+    "second-opinion": {"source": "~/dotfiles/skills", "path": "second-opinion", "agents": ["agents", "claude", "codex"]},
+    "treg": {"source": "superdesigndev/treg", "commit": "7e6bff75867ff05448daee7da6c7f0ab459538e1", "path": "skills/treg", "agents": ["agents", "claude", "codex"]},
+    "visual-explainer": {"source": "nicobailon/visual-explainer", "commit": "916b21212eac7ed002d00ef5dd12695099775521", "path": "plugins/visual-explainer", "agents": ["agents", "claude", "codex"]},
+    "web-design-guidelines": {"source": "vercel-labs/agent-skills", "commit": "18e8440f8e9eebe072fe1617bf19af957e942a97", "path": "skills/web-design-guidelines", "agents": ["agents", "claude", "codex"]},
+    "wrangler": {"source": "cloudflare/skills", "commit": "8ebf273daf72906e3f9b2cef5ec3c3e3e3fe7d96", "path": "skills/wrangler", "agents": ["agents", "claude", "codex"]},
+    "yomiyasu": {"source": "nanaism/yomiyasu", "commit": "f0b626fd7f7a4d466e0f6c6abb31dcd282c1164b", "path": "skills/yomiyasu", "agents": ["agents", "claude", "codex"]}
+  }
+}

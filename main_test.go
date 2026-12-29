@@ -120,18 +120,6 @@ func TestGit(t *testing.T) {
 	must(t, os.Rename(dir, dir+"-offline"))
 	execute(t, "install")
 }
-func TestImport(t *testing.T) {
-	setup(t)
-	put(t, "~/old", `{"skills":{"one":{"sourceType":"local","source":"/old/skills"},"two":{"sourceType":"github","source":"test/repo","skillPath":"skills/two/SKILL.md","commit":"`+strings.Repeat("a", 40)+`"}}}`)
-	execute(t, "import", "~/old", "~/dotfiles/skills")
-	s := load(t, "~/.skm-lock.json")
-	if s["one"].Source != "~/dotfiles/skills" || s["two"].Path != "skills/two" {
-		t.Fatal(s)
-	}
-	if run([]string{"import", "~/old"}) == nil {
-		t.Fatal("overwrote lock")
-	}
-}
 func TestValidation(t *testing.T) {
 	setup(t)
 	put(t, "~/one/SKILL.md", doc("../escape"))
