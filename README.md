@@ -92,7 +92,7 @@ For dotfiles, run `skm install -g` on each machine and `skm sync -g` after chang
 }
 ```
 
-skm reviews up to 12 batches in parallel. Each receives the full `SKILL.md`, a file list, and up to about 384 KiB of other text. Progress shows overall completion and estimated time remaining.
+skm reviews up to 12 batches in parallel. Each receives the full `SKILL.md`, a file list, and up to about 384 KiB of other text. Terminal progress refreshes every second with elapsed time and estimated time remaining. `ETA --` means there is no reliable estimate yet. Set `NO_COLOR=1` to disable status colors.
 
 Only issues are listed by skill. Passing skills are counted together. The CLI must return `PASS`, `WARN` (conditional risk), or `FAIL` (serious risk) on the first line. Warnings alone exit successfully. Failed reviews, command errors, invalid responses, and unreviewed binaries return a nonzero exit code.
 

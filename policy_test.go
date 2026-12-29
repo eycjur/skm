@@ -129,7 +129,8 @@ func TestReviewProgress(t *testing.T) {
 	var out strings.Builder
 	jobs := []*reviewBatch{{}, {}}
 	runReviews(&out, jobs, []string{"sh", "-c", "cat >/dev/null; echo FAIL; echo review-reason"})
-	if out.String() != "AI 0.0% (0/2) ETA --\nAI 50.0% (1/2) ETA 1s\nAI 100.0% (2/2) ETA 0s\n" {
+	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	if len(lines) != 3 || !strings.HasPrefix(lines[0], "AI 0.0% (0/2) elapsed 0s ETA --") || !strings.HasPrefix(lines[1], "AI 50.0% (1/2) elapsed ") || !strings.HasSuffix(lines[2], "ETA 0s") {
 		t.Fatal(out.String())
 	}
 	for _, b := range jobs {
@@ -161,8 +162,20 @@ func TestDefaultGlobal(t *testing.T) {
 }
 
 func TestReviewETA(t *testing.T) {
-	if got := reviewProgress(1, 302, time.Second); got != "AI 0.3% (1/302) ETA 25s" {
+	start := time.Now()
+	p := reviewProgress{started: start, done: 1, total: 3, completedTime: 10 * time.Second, active: map[int]time.Time{1: start, 2: start.Add(3 * time.Second)}}
+	for seconds, want := range map[int]string{10: "3s", 11: "2s", 12: "1s", 13: "--"} {
+		if got := p.eta(start.Add(time.Duration(seconds) * time.Second)); got != want {
+			t.Errorf("at %ds: got %s, want %s", seconds, got, want)
+		}
+	}
+	p.total = 1 + reviewWorkers + 1
+	if got := p.eta(start.Add(5 * time.Second)); got != "15s" {
 		t.Fatal(got)
+	}
+	p.done = p.total
+	if p.eta(start) != "0s" {
+		t.Fatal("not finished")
 	}
 }
 func TestReviewCommandFailure(t *testing.T) {

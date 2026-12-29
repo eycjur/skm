@@ -4,9 +4,34 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"slices"
 	"strings"
 )
+
+func isTerminal(w io.Writer) bool {
+	f, ok := w.(*os.File)
+	if !ok {
+		return false
+	}
+	info, err := f.Stat()
+	return err == nil && info.Mode()&os.ModeCharDevice != 0
+}
+
+func statusLabel(w io.Writer, status string) string {
+	if os.Getenv("NO_COLOR") != "" || os.Getenv("TERM") == "dumb" || !isTerminal(w) {
+		return status
+	}
+	switch status {
+	case "PASS":
+		return "\033[32mPASS\033[0m"
+	case "WARN":
+		return "\033[33mWARN\033[0m"
+	case "FAIL", "ERROR":
+		return "\033[31m" + status + "\033[0m"
+	}
+	return status
+}
 
 type finding struct {
 	level, message string
@@ -23,7 +48,7 @@ func reportSkill(w io.Writer, name string, files []reviewFile, batches []*review
 		if b.err != nil {
 			failures = append(failures, fmt.Errorf("%s [%d/%d]: %w", name, i+1, len(batches), b.err))
 			if b.report != "" {
-				fmt.Fprintf(w, "ERROR %s [%d/%d] %s\n", name, i+1, len(batches), b.report)
+				fmt.Fprintf(w, "%s %s [%d/%d] %s\n", statusLabel(w, "ERROR"), name, i+1, len(batches), b.report)
 			}
 			continue
 		}
@@ -80,10 +105,10 @@ func reportSkill(w io.Writer, name string, files []reviewFile, batches []*review
 		status = "ERROR"
 	}
 	if status != "PASS" {
-		fmt.Fprintf(w, "%s %s\n", status, name)
+		fmt.Fprintf(w, "%s %s\n", statusLabel(w, status), name)
 	}
 	for _, f := range findings {
-		fmt.Fprintf(w, "  %s %s", f.level, f.message)
+		fmt.Fprintf(w, "  %s %s", statusLabel(w, f.level), f.message)
 		if len(f.paths) > 0 {
 			fmt.Fprintf(w, " (%s)", shortPaths(f.paths))
 		}

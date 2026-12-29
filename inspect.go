@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -217,7 +218,7 @@ func (c config) validate(args []string, s skills) error {
 		}
 	}
 	if passed > 0 {
-		fmt.Printf("PASS %d/%d skills\n", passed, len(results))
+		fmt.Printf("%s %d/%d skills\n", statusLabel(os.Stdout, "PASS"), passed, len(results))
 	}
 	return errors.Join(failures...)
 }
@@ -252,52 +253,102 @@ const (
 	batchBytes    = 384 * 1024
 )
 
-func reviewProgress(done, total int, completedTime time.Duration) string {
-	eta := "--"
-	if done == total {
-		eta = "0s"
-	} else if done > 0 {
-		avg := completedTime / time.Duration(done)
-		remaining := avg * time.Duration(total-done) / time.Duration(min(reviewWorkers, total-done))
-		eta = max(time.Second, remaining.Round(time.Second)).String()
+type reviewProgress struct {
+	started       time.Time
+	active        map[int]time.Time
+	done, total   int
+	completedTime time.Duration
+}
+
+func (p reviewProgress) eta(now time.Time) string {
+	if p.done == p.total {
+		return "0s"
 	}
-	return fmt.Sprintf("AI %.1f%% (%d/%d) ETA %s", 100*float64(done)/float64(total), done, total, eta)
+	if p.done == 0 {
+		return "--"
+	}
+	avg := p.completedTime / time.Duration(p.done)
+	// Estimate when each worker next becomes free, then distribute queued jobs.
+	var slots [reviewWorkers]time.Duration
+	i := 0
+	for _, start := range p.active {
+		slots[i] = max(0, avg-now.Sub(start))
+		i++
+	}
+	slices.Sort(slots[:])
+	queued := p.total - p.done - len(p.active)
+	remaining := slots[reviewWorkers-1] + time.Duration(queued/reviewWorkers)*avg
+	if extra := queued % reviewWorkers; extra > 0 {
+		remaining = max(remaining, slots[extra-1]+time.Duration(queued/reviewWorkers+1)*avg)
+	}
+	if remaining <= 0 {
+		return "--"
+	}
+	return max(time.Second, remaining.Round(time.Second)).String()
+}
+
+func (p reviewProgress) line(now time.Time) string {
+	return fmt.Sprintf("AI %.1f%% (%d/%d) elapsed %s ETA %s", 100*float64(p.done)/float64(p.total), p.done, p.total, now.Sub(p.started).Truncate(time.Second), p.eta(now))
 }
 
 func runReviews(w io.Writer, jobs []*reviewBatch, command []string) {
 	if len(jobs) == 0 {
 		return
 	}
-	terminal := false
-	if f, ok := w.(*os.File); ok {
-		info, err := f.Stat()
-		terminal = err == nil && info.Mode()&os.ModeCharDevice != 0
+	p := reviewProgress{started: time.Now(), active: map[int]time.Time{}, total: len(jobs)}
+	var ticks <-chan time.Time
+	if isTerminal(w) {
+		ticker := time.NewTicker(time.Second)
+		defer ticker.Stop()
+		ticks = ticker.C
 	}
-	var completedTime time.Duration
-	show := func(done int) {
-		line := reviewProgress(done, len(jobs), completedTime)
-		if terminal {
-			fmt.Fprintf(w, "\r%-40s", line)
-			if done == len(jobs) {
-				fmt.Fprintln(w)
-			}
-		} else {
+	show := func() {
+		line := p.line(time.Now())
+		if ticks == nil {
 			fmt.Fprintln(w, line)
+			return
+		}
+		fmt.Fprintf(w, "\r%-54s", line)
+		if p.done == p.total {
+			fmt.Fprintln(w)
 		}
 	}
-	show(0)
-	var mu sync.Mutex
-	done := 0
-	runWorkers(reviewWorkers, len(jobs), func(i int) {
-		start := time.Now()
-		jobs[i].run(command)
-		elapsed := time.Since(start)
-		mu.Lock()
-		defer mu.Unlock()
-		completedTime += elapsed
-		done++
-		show(done)
-	})
+	show()
+	type event struct {
+		index    int
+		at       time.Time
+		finished bool
+	}
+	events := make(chan event)
+	go func() {
+		runWorkers(reviewWorkers, len(jobs), func(i int) {
+			events <- event{i, time.Now(), false}
+			jobs[i].run(command)
+			events <- event{i, time.Now(), true}
+		})
+		close(events)
+	}()
+	for {
+		select {
+		case <-ticks:
+			show()
+		case e, ok := <-events:
+			if !ok {
+				return
+			}
+			if !e.finished {
+				p.active[e.index] = e.at
+				continue
+			}
+			p.completedTime += e.at.Sub(p.active[e.index])
+			delete(p.active, e.index)
+			p.done++
+			show()
+			if p.done == p.total {
+				return
+			}
+		}
+	}
 }
 
 type reviewBatch struct {
