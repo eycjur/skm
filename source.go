@@ -79,7 +79,34 @@ func mergeCheckout(src, dst string) error {
 	return nil
 }
 
-func fetch(source, ref string, paths []string) (skill, error) {
+func remoteHead(source string) (string, error) {
+	head, err := git(".", "ls-remote", "https://github.com/"+source+".git", "HEAD")
+	if err != nil {
+		return "", err
+	}
+	id, _, _ := strings.Cut(head, "\t")
+	if !sha.MatchString(id) {
+		return "", errors.New("invalid remote HEAD")
+	}
+	return id, nil
+}
+
+// Prefer the locked directory, then common layouts. An unknown layout
+// needs discovery by front matter instead of guessing from folder names.
+func preferredPaths(hints map[string]string, exists func(string) bool) map[string]string {
+	selected := map[string]string{}
+	for n, old := range hints {
+		for _, p := range []string{old, "skills/" + n, "plugins/" + n, n} {
+			if p != "" && exists(p) {
+				selected[n] = p
+				break
+			}
+		}
+	}
+	return selected
+}
+
+func fetch(source, ref string, paths []string, hints map[string]string) (skill, error) {
 	x := skill{Source: source, Commit: ref, Path: "."}
 	if !repo.MatchString(source) {
 		return x, nil
@@ -87,13 +114,9 @@ func fetch(source, ref string, paths []string) (skill, error) {
 	remote := "https://github.com/" + source + ".git"
 	if ref == "" {
 		if _, err := os.Stat(filepath.Join(expand("~/.local/share/skm/repos"), source)); err == nil {
-			head, e := git(".", "ls-remote", remote, "HEAD")
-			if e != nil {
-				return x, e
-			}
-			ref, _, _ = strings.Cut(head, "\t")
-			if !sha.MatchString(ref) {
-				return x, errors.New("invalid remote HEAD")
+			ref, err = remoteHead(source)
+			if err != nil {
+				return x, err
 			}
 			x.Commit = ref
 		}
@@ -107,6 +130,14 @@ func fetch(source, ref string, paths []string) (skill, error) {
 				return x, nil
 			} else if e != nil {
 				return x, e
+			}
+			if len(hints) > 0 {
+				for n := range cachedMatches(x, hints) {
+					delete(hints, n)
+				}
+				if len(hints) == 0 {
+					return x, nil
+				}
 			}
 			if len(paths) > 0 {
 				paths = slices.DeleteFunc(paths, func(p string) bool {
@@ -134,7 +165,7 @@ func fetch(source, ref string, paths []string) (skill, error) {
 		return x, err
 	}
 	args := []string{"fetch", "-q", "--depth=1", "--no-tags"}
-	if len(paths) > 0 {
+	if len(paths) > 0 || len(hints) > 0 {
 		// A named promisor remote lets Git batch the selected blobs during checkout.
 		if _, err = git(tmp, "remote", "add", "origin", remote); err != nil {
 			return x, err
@@ -153,6 +184,27 @@ func fetch(source, ref string, paths []string) (skill, error) {
 		return x, errors.New("commit mismatch")
 	}
 	x.Commit = id
+	var selected map[string]string
+	if len(hints) > 0 {
+		// ls-tree reads only tree objects, without downloading file contents.
+		files, e := git(tmp, "ls-tree", "-rz", "--name-only", id)
+		if e != nil {
+			return x, e
+		}
+		dirs := map[string]bool{}
+		for _, file := range strings.Split(files, "\x00") {
+			if filepath.Base(file) == "SKILL.md" {
+				dirs[filepath.Dir(file)] = true
+			}
+		}
+		selected = preferredPaths(hints, func(p string) bool { return dirs[p] })
+		if len(selected) == len(hints) {
+			paths = slices.Collect(maps.Values(selected))
+			if slices.Contains(paths, ".") {
+				paths = nil
+			}
+		}
+	}
 	if len(paths) > 0 {
 		args := []string{"sparse-checkout", "set", "--no-cone", "--"}
 		for _, p := range paths {
@@ -167,6 +219,18 @@ func fetch(source, ref string, paths []string) (skill, error) {
 	}
 	if _, err = git(tmp, "checkout", "-q", "--detach", id); err != nil {
 		return x, err
+	}
+	if len(paths) > 0 && len(selected) > 0 {
+		for n, p := range selected {
+			actual, _, e := inspect(filepath.Join(tmp, p))
+			if e != nil || actual != n {
+				if _, err = git(tmp, "sparse-checkout", "disable"); err != nil {
+					return x, err
+				}
+				paths = nil
+				break
+			}
+		}
 	}
 	if err = os.RemoveAll(filepath.Join(tmp, ".git")); err != nil {
 		return x, err
@@ -194,7 +258,7 @@ type revision struct{ source, ref string }
 
 func parallel[T any](jobs map[revision]T, work func(revision) error) error {
 	var wg sync.WaitGroup
-	slots := make(chan struct{}, 6)
+	slots := make(chan struct{}, 12)
 	failures := make(chan error, len(jobs))
 	for j := range jobs {
 		slots <- struct{}{}
@@ -224,7 +288,7 @@ func (s skills) restore() error {
 		}
 	}
 	if err := parallel(paths, func(j revision) error {
-		_, e := fetch(j.source, j.ref, paths[j])
+		_, e := fetch(j.source, j.ref, paths[j], nil)
 		return e
 	}); err != nil {
 		return err
@@ -290,6 +354,70 @@ func scan(root skill, only []string) (skills, error) {
 	})
 	return out, err
 }
+func cachedMatches(root skill, hints map[string]string) skills {
+	out := skills{}
+	paths := preferredPaths(hints, func(p string) bool {
+		_, err := os.Stat(filepath.Join(root.dir(), p, "SKILL.md"))
+		return err == nil
+	})
+	for n, p := range paths {
+		item := root
+		item.Path = p
+		if actual, _, err := inspect(item.dir()); err == nil && actual == n {
+			out[n] = item
+		}
+	}
+	return out
+}
+
+func (s skills) discover(source, cmd string, only []string) (skills, error) {
+	if !repo.MatchString(source) {
+		return scan(skill{Source: source, Path: "."}, only)
+	}
+	hints := map[string]string{}
+	for _, n := range only {
+		if !validName.MatchString(n) {
+			return nil, fmt.Errorf("invalid skill name: %q", n)
+		}
+		if cmd == "update" && s[n].Source != source {
+			continue
+		}
+		if s[n].Source == source {
+			hints[n] = s[n].Path
+		} else {
+			hints[n] = ""
+		}
+	}
+	ref := ""
+	if cmd == "update" {
+		head, e := remoteHead(source)
+		if e != nil {
+			return nil, e
+		}
+		ref = head
+		unchanged := skills{}
+		for n := range hints {
+			if s[n].Commit == head {
+				unchanged[n] = s[n]
+			}
+		}
+		if len(unchanged) == len(hints) {
+			return unchanged, nil
+		}
+	}
+	root, e := fetch(source, ref, nil, maps.Clone(hints))
+	if e != nil {
+		return nil, e
+	}
+	if len(hints) > 0 {
+		if matches := cachedMatches(root, hints); len(matches) == len(hints) {
+			return matches, nil
+		}
+		only = slices.Collect(maps.Keys(hints))
+	}
+	return scan(root, only)
+}
+
 func (c config) resolve(cmd string, args []string, s skills) error {
 	sources := map[revision]bool{}
 	var only []string
@@ -341,11 +469,7 @@ func (c config) resolve(cmd string, args []string, s skills) error {
 	var mu sync.Mutex
 	found := skills{}
 	err := parallel(sources, func(j revision) error {
-		x, e := fetch(j.source, "", nil)
-		if e != nil {
-			return e
-		}
-		items, e := scan(x, only)
+		items, e := s.discover(j.source, cmd, only)
 		if e != nil {
 			return e
 		}

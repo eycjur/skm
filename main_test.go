@@ -242,3 +242,67 @@ func TestSparseInstall(t *testing.T) {
 		t.Fatal(e)
 	}
 }
+
+func TestTargetedAddAndUpdate(t *testing.T) {
+	setup(t)
+	dir := expand("~/repo")
+	put(t, "~/.gitconfig", "[url \"file://"+dir+"\"]\n insteadOf = https://github.com/test/repo.git\n")
+	put(t, dir+"/skills/foo/SKILL.md", doc("foo"))
+	put(t, dir+"/plugins/bar/SKILL.md", doc("bar"))
+	put(t, dir+"/internal/foo/SKILL.md", doc("foo"))
+	put(t, dir+"/unrelated", "unused")
+	g := func(args ...string) string { out, e := git(dir, args...); must(t, e); return out }
+	g("init", "-q")
+	g("config", "uploadpack.allowFilter", "true")
+	commit := func() {
+		g("add", ".")
+		g("-c", "user.name=test", "-c", "user.email=test@example.org", "commit", "-qm", "fixture")
+	}
+	commit()
+	const path = "~/.skm-lock.json"
+	execute(t, "add", "test/repo", "-s", "foo", "-s", "bar")
+	first := load(t, path)
+	if first["foo"].Path != "skills/foo" || first["bar"].Path != "plugins/bar" {
+		t.Fatal(first)
+	}
+	absent := func(x skill, files ...string) {
+		x.Path = "."
+		for _, p := range files {
+			if _, e := os.Lstat(filepath.Join(x.dir(), p)); !os.IsNotExist(e) {
+				t.Fatalf("unexpected %s: %v", p, e)
+			}
+		}
+	}
+	absent(first["foo"], "unrelated", "internal", ".git")
+	trace := expand("~/trace")
+	t.Setenv("GIT_TRACE", trace)
+	execute(t, "update")
+	log, e := os.ReadFile(trace)
+	must(t, e)
+	if !strings.Contains(string(log), "ls-remote") || strings.Contains(string(log), "git fetch") {
+		t.Fatal(string(log))
+	}
+	absent(first["foo"], "unrelated", "internal")
+	put(t, dir+"/skills/foo/extra", "new")
+	commit()
+	execute(t, "update", "foo")
+	next := load(t, path)
+	if next["foo"].Commit == first["foo"].Commit || next["bar"].Commit != first["bar"].Commit {
+		t.Fatal(next)
+	}
+	absent(next["foo"], "plugins", "internal", "unrelated")
+	_, e = os.Stat(filepath.Join(next["foo"].dir(), "extra"))
+	must(t, e)
+	execute(t, "update")
+	if load(t, path)["bar"].Commit != next["foo"].Commit {
+		t.Fatal("mixed revisions not updated")
+	}
+	absent(next["foo"], "internal", "unrelated")
+	must(t, os.Rename(dir+"/plugins/bar", dir+"/renamed"))
+	put(t, dir+"/plugins/bar/SKILL.md", doc("different"))
+	commit()
+	execute(t, "update", "bar")
+	if load(t, path)["bar"].Path != "renamed" {
+		t.Fatal("moved skill not found")
+	}
+}
