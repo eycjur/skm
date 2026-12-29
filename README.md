@@ -92,7 +92,7 @@ For dotfiles, run `skm install -g` on each machine and `skm sync -g` after chang
 }
 ```
 
-skm reviews up to 12 batches (about 256 KiB each) at a time. Progress shows completed batches and estimated time remaining. Failures appear immediately. Each response must start with `PASS` on its own line to pass.
+skm reviews up to 12 batches (about 256 KiB each) at a time. Progress shows overall completion and estimated time remaining. Individual reports and failures appear at the end. Each response must start with `PASS` on its own line to pass.
 
 ## License
 

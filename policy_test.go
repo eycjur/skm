@@ -128,10 +128,13 @@ func TestReports(t *testing.T) {
 func TestReviewProgress(t *testing.T) {
 	var out strings.Builder
 	jobs := []*reviewBatch{{label: "a [1/1]"}, {label: "b [1/1]"}}
-	runReviews(&out, jobs, []string{"sh", "-c", "cat >/dev/null; sleep 0.1; echo FAIL; echo review-reason"}, 5*time.Millisecond)
-	for _, part := range []string{"0.0% (0/2) ETA --", "running:", "50.0% (1/2)", "100.0% (2/2) ETA 0s", "review-reason", "a [1/1] FAIL", "b [1/1] FAIL"} {
-		if !strings.Contains(out.String(), part) {
-			t.Fatal(out.String())
+	runReviews(&out, jobs, []string{"sh", "-c", "cat >/dev/null; echo FAIL; echo review-reason"})
+	if out.String() != "AI 0.0% (0/2) ETA --\nAI 50.0% (1/2) ETA 1s\nAI 100.0% (2/2) ETA 0s\n" {
+		t.Fatal(out.String())
+	}
+	for _, b := range jobs {
+		if b.err == nil || b.report != "FAIL\nreview-reason" {
+			t.Fatal("missing final report", b)
 		}
 	}
 }
@@ -164,8 +167,9 @@ func TestReviewETA(t *testing.T) {
 }
 func TestReviewCommandFailure(t *testing.T) {
 	var out strings.Builder
-	runReviews(&out, []*reviewBatch{{label: "a"}}, []string{"sh", "-c", "cat >/dev/null; echo rate-limit >&2; exit 2"}, time.Minute)
-	if !strings.Contains(out.String(), "a FAIL: exit status 2\nrate-limit") {
+	b := &reviewBatch{label: "a"}
+	runReviews(&out, []*reviewBatch{b}, []string{"sh", "-c", "cat >/dev/null; echo rate-limit >&2; exit 2"})
+	if b.err == nil || b.err.Error() != "exit status 2" || b.report != "rate-limit" || strings.Contains(out.String(), "rate-limit") {
 		t.Fatal(out.String())
 	}
 }

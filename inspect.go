@@ -195,7 +195,7 @@ func (c config) validate(args []string, s skills) error {
 				jobs = append(jobs, b)
 			}
 		}
-		runReviews(os.Stderr, jobs, c.AI, 15*time.Second)
+		runReviews(os.Stderr, jobs, c.AI)
 	}
 	var failures []error
 	for i, r := range results {
@@ -264,63 +264,40 @@ func reviewProgress(done, total int, completedTime time.Duration) string {
 	return fmt.Sprintf("AI %.1f%% (%d/%d) ETA %s", 100*float64(done)/float64(total), done, total, eta)
 }
 
-func runReviews(w io.Writer, jobs []*reviewBatch, command []string, interval time.Duration) {
+func runReviews(w io.Writer, jobs []*reviewBatch, command []string) {
 	if len(jobs) == 0 {
 		return
 	}
-	type event struct {
-		batch *reviewBatch
-		done  bool
+	terminal := false
+	if f, ok := w.(*os.File); ok {
+		info, err := f.Stat()
+		terminal = err == nil && info.Mode()&os.ModeCharDevice != 0
 	}
-	events := make(chan event)
-	go func() {
-		runWorkers(reviewWorkers, len(jobs), func(i int) {
-			b := jobs[i]
-			events <- event{b, false}
-			b.run(command)
-			events <- event{b, true}
-		})
-		close(events)
-	}()
-	ticker := time.NewTicker(interval)
-	defer ticker.Stop()
-	active := map[*reviewBatch]time.Time{}
-	done := 0
 	var completedTime time.Duration
-	progress := func() string { return reviewProgress(done, len(jobs), completedTime) }
-	fmt.Fprintln(w, progress())
-	for {
-		select {
-		case e, ok := <-events:
-			if !ok {
-				return
+	show := func(done int) {
+		line := reviewProgress(done, len(jobs), completedTime)
+		if terminal {
+			fmt.Fprintf(w, "\r%-40s", line)
+			if done == len(jobs) {
+				fmt.Fprintln(w)
 			}
-			if !e.done {
-				active[e.batch] = time.Now()
-				continue
-			}
-			completedTime += time.Since(active[e.batch])
-			delete(active, e.batch)
-			done++
-			b := e.batch
-			if b.err == nil {
-				fmt.Fprintf(w, "%s %s PASS\n", progress(), b.label)
-				continue
-			}
-			fmt.Fprintf(w, "%s %s FAIL: %v\n", progress(), b.label, b.err)
-			if detail := strings.TrimSpace(strings.TrimPrefix(b.report, "FAIL\n")); detail != "" && detail != "FAIL" {
-				fmt.Fprintln(w, detail)
-			}
-		case <-ticker.C:
-			var running []string
-			for b, start := range active {
-				running = append(running, fmt.Sprintf("%s %s", b.label, time.Since(start).Round(time.Second)))
-			}
-			if len(running) > 0 {
-				fmt.Fprintf(w, "%s running: %s\n", progress(), strings.Join(running, ", "))
-			}
+		} else {
+			fmt.Fprintln(w, line)
 		}
 	}
+	show(0)
+	var mu sync.Mutex
+	done := 0
+	runWorkers(reviewWorkers, len(jobs), func(i int) {
+		start := time.Now()
+		jobs[i].run(command)
+		elapsed := time.Since(start)
+		mu.Lock()
+		defer mu.Unlock()
+		completedTime += elapsed
+		done++
+		show(done)
+	})
 }
 
 type reviewBatch struct {
