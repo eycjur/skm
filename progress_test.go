@@ -63,7 +63,7 @@ func TestSmoothedETA(t *testing.T) {
 func TestQueuedAndOverdueReviews(t *testing.T) {
 	now := time.Now()
 	p := reviewProgress{done: 3, total: 16, chars: []int{-1, -1, -1, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 100}, samples: []reviewSample{{100, 10 * time.Second}, {200, 20 * time.Second}, {300, 30 * time.Second}}}
-	if got := p.eta(now); got != "40s" {
+	if got := p.eta(now); got != "1m0s" {
 		t.Fatal(got)
 	}
 	p.done = 15
@@ -75,7 +75,7 @@ func TestQueuedAndOverdueReviews(t *testing.T) {
 
 func TestActiveReviewsCorrectEarlyETA(t *testing.T) {
 	now := time.Now()
-	// Three short completions, twelve active jobs, and twelve queued.
+	// Three short completions, eight active jobs, and sixteen queued.
 	p := reviewProgress{total: 27, done: 3, chars: make([]int, 27), samples: []reviewSample{{100, 10 * time.Second}, {100, 10 * time.Second}, {100, 10 * time.Second}}, active: map[int]time.Time{}}
 	p.chars[0], p.chars[1], p.chars[2] = -1, -1, -1
 	for i := 3; i < p.total; i++ {
@@ -84,13 +84,13 @@ func TestActiveReviewsCorrectEarlyETA(t *testing.T) {
 			p.active[i] = now.Add(-20 * time.Second)
 		}
 	}
-	// 120s of excess over 150s of modeled work raises the next wave
-	// from 10s to 18s, plus one tick for still-busy workers.
-	if got := p.eta(now); got != "19s" {
+	// 80s of excess over 110s of modeled work raises each of two queued
+	// waves to 17.27s, plus one tick for still-busy workers.
+	if got := p.eta(now); got != "36s" {
 		t.Fatalf("unexpected estimate: %s", got)
 	}
 	p.lastUpdate = time.Time{}
-	if got := p.eta(now.Add(-15 * time.Second)); got != "15s" {
+	if got := p.eta(now.Add(-15 * time.Second)); got != "25s" {
 		t.Fatalf("early jobs distorted forecast: %s", got)
 	}
 	if len(p.samples) != 3 {

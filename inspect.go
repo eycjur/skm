@@ -262,7 +262,7 @@ func runWorkers(limit, count int, work func(int)) {
 }
 
 const (
-	reviewWorkers = 12
+	reviewWorkers = 8
 	batchBytes    = 384 * 1024
 )
 
