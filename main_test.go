@@ -432,14 +432,15 @@ func TestReviewChunks(t *testing.T) {
 }
 
 func TestParallelChecks(t *testing.T) {
-	entered := make(chan int, 6)
+	const count = reviewWorkers + 2
+	entered := make(chan int, count)
 	release := make(chan struct{})
 	done := make(chan struct{})
 	go func() {
-		runChecks(6, func(i int) { entered <- i; <-release })
+		runWorkers(reviewWorkers, count, func(i int) { entered <- i; <-release })
 		close(done)
 	}()
-	for range 3 {
+	for range reviewWorkers {
 		select {
 		case <-entered:
 		case <-time.After(3 * time.Second):
@@ -449,7 +450,7 @@ func TestParallelChecks(t *testing.T) {
 	}
 	close(release)
 	<-done
-	if len(entered) != 3 {
+	if len(entered) != count-reviewWorkers {
 		t.Fatal("missing checks")
 	}
 }

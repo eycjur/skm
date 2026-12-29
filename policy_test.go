@@ -128,8 +128,8 @@ func TestReports(t *testing.T) {
 func TestReviewProgress(t *testing.T) {
 	var out strings.Builder
 	jobs := []*reviewBatch{{label: "a [1/1]"}, {label: "b [1/1]"}}
-	runReviews(&out, jobs, []string{"sh", "-c", "cat >/dev/null; sleep 0.1; echo FAIL"}, 5*time.Millisecond)
-	for _, part := range []string{"0% (0/2)", "running:", "50% (1/2)", "100% (2/2)", "a [1/1] FAIL", "b [1/1] FAIL"} {
+	runReviews(&out, jobs, []string{"sh", "-c", "cat >/dev/null; sleep 0.1; echo FAIL; echo review-reason"}, 5*time.Millisecond)
+	for _, part := range []string{"0.0% (0/2) ETA --", "running:", "50.0% (1/2)", "100.0% (2/2) ETA 0s", "review-reason", "a [1/1] FAIL", "b [1/1] FAIL"} {
 		if !strings.Contains(out.String(), part) {
 			t.Fatal(out.String())
 		}
@@ -154,5 +154,18 @@ func TestDefaultGlobal(t *testing.T) {
 	for _, link := range []string{"~/.agents/skills/one", ".agents/skills/two"} {
 		_, err := os.Stat(expand(link))
 		must(t, err)
+	}
+}
+
+func TestReviewETA(t *testing.T) {
+	if got := reviewProgress(1, 302, time.Second); got != "AI 0.3% (1/302) ETA 25s" {
+		t.Fatal(got)
+	}
+}
+func TestReviewCommandFailure(t *testing.T) {
+	var out strings.Builder
+	runReviews(&out, []*reviewBatch{{label: "a"}}, []string{"sh", "-c", "cat >/dev/null; echo rate-limit >&2; exit 2"}, time.Minute)
+	if !strings.Contains(out.String(), "a FAIL: exit status 2\nrate-limit") {
+		t.Fatal(out.String())
 	}
 }

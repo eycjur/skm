@@ -247,6 +247,23 @@ func runWorkers(limit, count int, work func(int)) {
 	wg.Wait()
 }
 
+const (
+	reviewWorkers = 12
+	batchBytes    = 256 * 1024
+)
+
+func reviewProgress(done, total int, completedTime time.Duration) string {
+	eta := "--"
+	if done == total {
+		eta = "0s"
+	} else if done > 0 {
+		avg := completedTime / time.Duration(done)
+		remaining := avg * time.Duration(total-done) / time.Duration(min(reviewWorkers, total-done))
+		eta = max(time.Second, remaining.Round(time.Second)).String()
+	}
+	return fmt.Sprintf("AI %.1f%% (%d/%d) ETA %s", 100*float64(done)/float64(total), done, total, eta)
+}
+
 func runReviews(w io.Writer, jobs []*reviewBatch, command []string, interval time.Duration) {
 	if len(jobs) == 0 {
 		return
@@ -257,7 +274,7 @@ func runReviews(w io.Writer, jobs []*reviewBatch, command []string, interval tim
 	}
 	events := make(chan event)
 	go func() {
-		runChecks(len(jobs), func(i int) {
+		runWorkers(reviewWorkers, len(jobs), func(i int) {
 			b := jobs[i]
 			events <- event{b, false}
 			b.run(command)
@@ -269,7 +286,9 @@ func runReviews(w io.Writer, jobs []*reviewBatch, command []string, interval tim
 	defer ticker.Stop()
 	active := map[*reviewBatch]time.Time{}
 	done := 0
-	fmt.Fprintf(w, "AI 0%% (0/%d)\n", len(jobs))
+	var completedTime time.Duration
+	progress := func() string { return reviewProgress(done, len(jobs), completedTime) }
+	fmt.Fprintln(w, progress())
 	for {
 		select {
 		case e, ok := <-events:
@@ -280,20 +299,25 @@ func runReviews(w io.Writer, jobs []*reviewBatch, command []string, interval tim
 				active[e.batch] = time.Now()
 				continue
 			}
+			completedTime += time.Since(active[e.batch])
 			delete(active, e.batch)
 			done++
-			status := "PASS"
-			if e.batch.err != nil {
-				status = "FAIL"
+			b := e.batch
+			if b.err == nil {
+				fmt.Fprintf(w, "%s %s PASS\n", progress(), b.label)
+				continue
 			}
-			fmt.Fprintf(w, "AI %d%% (%d/%d) %s %s\n", 100*done/len(jobs), done, len(jobs), e.batch.label, status)
+			fmt.Fprintf(w, "%s %s FAIL: %v\n", progress(), b.label, b.err)
+			if detail := strings.TrimSpace(strings.TrimPrefix(b.report, "FAIL\n")); detail != "" && detail != "FAIL" {
+				fmt.Fprintln(w, detail)
+			}
 		case <-ticker.C:
 			var running []string
 			for b, start := range active {
 				running = append(running, fmt.Sprintf("%s %s", b.label, time.Since(start).Round(time.Second)))
 			}
 			if len(running) > 0 {
-				fmt.Fprintf(w, "AI %d%% (%d/%d) running: %s\n", 100*done/len(jobs), done, len(jobs), strings.Join(running, ", "))
+				fmt.Fprintf(w, "%s running: %s\n", progress(), strings.Join(running, ", "))
 			}
 		}
 	}
@@ -305,8 +329,6 @@ type reviewBatch struct {
 	report string
 	err    error
 }
-
-const batchBytes = 48 * 1024
 
 func splitReview(files []reviewFile) []*reviewBatch {
 	var batches []*reviewBatch
@@ -350,12 +372,19 @@ func (b *reviewBatch) run(command []string) {
 		b.err = err
 		if exit, ok := err.(*exec.ExitError); ok {
 			b.report = strings.TrimSpace(string(exit.Stderr))
+			if b.report == "" {
+				b.report = strings.TrimSpace(string(out))
+			}
 		}
 		return
 	}
 	b.report = strings.TrimSpace(string(out))
 	first, _, _ := strings.Cut(b.report, "\n")
-	if strings.TrimSpace(first) != "PASS" {
+	switch strings.TrimSpace(first) {
+	case "PASS":
+	case "FAIL":
 		b.err = errors.New("AI review did not pass")
+	default:
+		b.err = errors.New("expected PASS or FAIL on the first line")
 	}
 }
