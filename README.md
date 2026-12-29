@@ -1,48 +1,19 @@
 # skm
 
-GitHub とローカルの Agent Skills をまとめて管理する Go 製 CLI です。
-dotfiles に `.skm-lock.json` を置けば、別の端末でも `skm install` で同じコミットを復元できます。
+GitHub とローカルの Agent Skills を管理する CLI です。スキルごとにコミットと配置先を `.skm-lock.json` に記録し、別の端末でも `skm install` で復元できます。取得は最大6並列で、同じリポジトリの同じコミットは一度だけ取得します。
 
-## インストール
+## インストール・更新
 
-macOS / Linux の arm64、amd64 に対応しています。GitHub からのスキル取得には Git が必要です。
+macOS / Linux（arm64・amd64）対応。GitHub からの取得には Git が必要です。
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/eycjur/skm/main/install.sh | sh
 export PATH="$HOME/.local/bin:$PATH"
-skm --help
 ```
 
-インストーラーは [Releases](https://github.com/eycjur/skm/releases) のアーカイブを SHA-256 で照合し、実行ファイルを `~/.local/bin/skm` に配置します。必要に応じて PATH の設定をシェルの起動ファイルに追記してください。
+[最新版](https://github.com/eycjur/skm/releases/latest) の SHA-256 を照合し、`~/.local/bin/skm` にインストールします。必要に応じてシェルの起動ファイルにも PATH を設定してください。
 
-## dotfiles で管理する
-
-`~/.config/skm/config.json` に次の設定を保存します。通常の JSON に加え、拡張子はそのままで行コメント（`//`）とブロックコメント（`/* … */`）を使えます。末尾のカンマは使えません。`.skm-lock.json` はコメントなしの JSON です。
-
-```jsonc
-{
-  // dotfiles で端末間の設定を共有する
-  "lockFile": "~/dotfiles/.skm-lock.json",
-  /* スキルの配置先 */
-  "agents": ["agents", "claude", "codex"]
-}
-```
-
-設定を省略すると lock は `~/.skm-lock.json` です。既定の配置先は `~/.agents/skills`、`~/.claude/skills`、`~/.codex/skills` で、自動作成します。`cursor`、`grok`、または `~/…` や絶対パスで指定したディレクトリも使えます。
-
-### npx skills から移行する場合
-
-```sh
-skm import ~/dotfiles/.skill-lock.json ~/dotfiles/skills
-skm list
-skm install
-```
-
-- 初回だけ、旧 lock の GitHub 項目の `commit` と `skillPath` を引き継ぎます。ローカル項目は第2引数の下に名前と同じディレクトリがある想定です。第2引数を省略すると元のパスを使います。配置先は設定の `agents` です。
-- `import` は旧ファイルを保持し、変換先がすでにある場合は停止します。旧ツールで配置した同名ディレクトリや異なるリンクがある場合は、内容を確認して退避してから `install` してください。
-- 新しい lock とローカルスキルを Git で管理します。別の端末では設定と dotfiles を用意し、セットアップスクリプトで `skm install` を呼びます。lock とスキルは信頼できるものだけを利用してください。
-
-### 新しく追加する場合
+## 使い方
 
 ```sh
 skm find frontend-design
@@ -50,50 +21,68 @@ skm add anthropics/skills -s frontend-design -s pptx
 skm add ~/dotfiles/skills ./my-skills
 skm list
 skm validate frontend-design
-skm update frontend-design
-skm remove frontend-design
 ```
 
-| コマンド | 動作 |
+`add` には GitHub の `owner/repo`、リポジトリの HTTPS URL、ローカルディレクトリを指定できます。`-s` を省略すると配下の全スキルを追加します。ローカルの変更はリンク経由ですぐに反映されます。
+
+| コマンド | いつ使うか |
 | --- | --- |
-| `find QUERY` | skills.sh で検索し、配布元、スキル ID、インストール数を表示 |
-| `add SOURCE... [-s NAME]...` | GitHub の owner/repo、リポジトリの HTTPS URL、ローカルディレクトリから追加。名前の指定がなければ配下の全スキルを対象にする |
-| `list` | lock の名前、配布元、コミット、配置先を表示 |
-| `install` | lock のコミットと配置先を復元。lock は変更しない |
-| `sync` | 設定の配置先を全項目に反映し、リンクと lock を更新。コミットは維持 |
-| `update [NAME...]` | 指定したスキルを最新の HEAD に更新。省略すると全件 |
-| `remove NAME...` / `delete NAME...` | lock の項目と管理中のリンクを削除。元のファイルは保持 |
-| `validate [--ai] [NAME または PATH ...]` | YAML の name と description、本文を検査。対象の省略時は lock の全件 |
+| `skm install` | 別の端末で lock を復元する。lock は変更しない |
+| `skm sync` | 設定の配置先を全スキルに反映し、リンクと lock を更新する。コミットは維持 |
+| `skm update [名前...]` | 指定したスキルを最新コミットに更新する。省略時は全件 |
+| `skm remove 名前...` または `skm delete 名前...` | 管理リンクと lock の項目を削除する。元ファイルは保持 |
 
-ローカルの相対パスは `./` から書いてください。ホーム配下は `~/` 形式で記録します。シンボリックリンクなので、ローカルでの編集はすぐ反映されます。GitHub のスキルは取得したコミットを固定します。日時は記録しません。
+## dotfiles で共有する
 
-取得は最大6並列で、同じリポジトリの同じコミットは1回にまとめます。`~/.local/share/skm/` の `repos/` に取得済みファイル、`links.json` に端末での配置状況を保存します。過去のコミットは自動削除しません。取得済みファイルは直接編集せず、変更したい場合はローカルにコピーして管理してください。1端末で使う lock は1つです。lock を切り替えると前の lock だけに存在した管理リンクは解除されます。
+既定の lock は `~/.skm-lock.json` です。dotfiles に置く場合は、**初回の追加・移行前に** `~/.config/skm/config.json` を作成します。
 
-## AI による内容の検証
-
-`config.json` に標準入力を受け付ける AI コマンドを指定します。たとえば Ollama とモデルを用意した環境では以下を既存の設定に追加します。
-
-```json
+```jsonc
 {
-  "aiCommand": ["ollama", "run", "qwen3:8b"]
+  "lockFile": "~/dotfiles/.skm-lock.json",
+  // 既定の配置先。必要なディレクトリは自動作成
+  "agents": ["agents", "claude", "codex"]
 }
 ```
 
-```sh
-skm validate --ai ~/dotfiles/skills/my-skill/SKILL.md
-```
+- 既定の配置先は `~/.agents/skills`、`~/.claude/skills`、`~/.codex/skills` です。`cursor`、`grok`、`~/` から始まるパス、絶対パスも使えます。
+- 設定では `//` と `/* … */` が使えます。末尾のカンマと lock 内のコメントは使えません。
+- 設定、lock、ローカルスキルを Git で共有し、各端末のセットアップで `skm install` を実行します。ホーム配下のパスは `~/` 形式で保存されます。
 
-`--ai` 指定時だけ、レビュー依頼と SKILL.md 全文をコマンドに渡します。外部サービスを使う場合は送信内容を確認し、ツール実行権限のないモデルを使用してください。先頭行が `PASS` の場合に成功し、`FAIL`、形式違反、コマンド失敗では非ゼロで終了します。付属スクリプトは検査しません。AI の判定は安全性を保証しません。
+端末ごとのリンク情報と取得済みコミットは `~/.local/share/skm/` に残ります。管理対象の lock は端末ごとに1つです。切り替えると、以前の lock にしかない管理リンクは解除されます。
 
-## 開発
-
-Go 1.24 以上と Git を使用します。
+### npx skills から移行する
 
 ```sh
-go build -o skm .
-go test -race ./...
-go vet ./...
-./release.sh
+skm import ~/dotfiles/.skill-lock.json ~/dotfiles/skills
+skm list
+skm install
 ```
 
-MIT ライセンスです。依存ライブラリの条件は [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES) を参照してください。取得したスキルには各配布元のライセンスが適用されます。
+`import` は旧 lock の `commit` と `skillPath` を引き継ぎ、新しい lock を作ります。第2引数はローカルスキルの親ディレクトリです。省略すると元のパスを使います。旧ツールの同名ディレクトリやリンクと衝突した場合は、内容を確認して退避してから `install` を再実行してください。
+
+## 検証
+
+`skm validate` は全件の `SKILL.md` の名前・説明・本文を確認します。名前やパスで対象を絞れます。
+
+AI にも確認させる場合は、設定に `"aiCommand": ["ollama", "run", "qwen3:8b"]` などを追加し、`skm validate --ai` を実行します。指定コマンドに`SKILL.md` 全文を渡すため、送信先と実行権限を確認してください。先頭行が `PASS` の場合のみ成功します。付属スクリプトは検査しません。
+
+## 実測値
+
+v0.1.1 · Linux arm64 · Git 2.53.0 · [dotfiles](https://github.com/eycjur/dotfiles/tree/118b2e392cd5746157cdf5ae6a9776ae3d6f62da) の24件（GitHub 12リポジトリの18件とローカル6件）を3か所に配置。
+
+| 操作 | 回数 | 中央値 | 最小–最大 |
+| --- | ---: | ---: | ---: |
+| 初回の `install`（72リンク作成） | 5 | 13.48 秒 | 12.56–13.76 秒 |
+| 変更なしの `install` | 30 | 1.48 ms | 1.35–1.83 ms |
+| `sync` で Cursor を追加（24リンク作成） | 30 | 1.84 ms | 1.74–2.11 ms |
+| ローカル6件の `add`（18リンク作成） | 30 | 1.06 ms | 0.91–1.47 ms |
+
+CLI の起動から終了までを計測し、各回のリンク数と参照先を確認しました。初回は skm のキャッシュが空の状態で、GitHub との通信時間を含みます。回線や端末によって結果は変わります。旧 lock の変換時間は含みません。
+
+[測定記録](bench/v0.1.1.csv) · [再現用スクリプト](bench/measure.py)（`python3 bench/measure.py "$(command -v skm)" ~/dotfiles`）
+
+## 開発・ライセンス
+
+Go 1.24 以上と Git で `go build -o skm .`、`go test -race ./...`、`go vet ./...` を実行できます。配布物の作成は `./release.sh` です。
+
+[MIT](LICENSE) · [依存ライブラリのライセンス](THIRD_PARTY_NOTICES)。各スキルには配布元のライセンスが適用されます。
