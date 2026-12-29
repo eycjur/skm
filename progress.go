@@ -73,14 +73,32 @@ func (p *reviewProgress) eta(now time.Time) string {
 	predict := func(i int) time.Duration { return time.Duration(base + slope*float64(p.chars[i])) }
 	var slots [reviewWorkers]time.Duration
 	queued := p.total - p.done - len(p.active)
+	// An unfinished job gives a lower bound, not a completed measurement.
+	// Adjust the predicted workload only while there are jobs left to start.
+	scale := 1.0
+	if queued > 0 {
+		var expected, excess time.Duration
+		for _, s := range p.samples {
+			expected += s.duration
+		}
+		for index, start := range p.active {
+			prediction := predict(index)
+			expected += prediction
+			excess += max(0, now.Sub(start)-prediction)
+		}
+		if expected > 0 {
+			scale += float64(excess) / float64(expected)
+		}
+	}
+	adjusted := func(index int) time.Duration { return time.Duration(float64(predict(index)) * scale) }
 	var longest time.Duration
 	overrun := false
 	i := 0
 	for index, start := range p.active {
 		elapsed := now.Sub(start)
 		longest = max(longest, elapsed)
-		slots[i] = max(0, predict(index)-elapsed)
-		if queued == 0 && (slope == 0 || slots[i] == 0) {
+		slots[i] = max(0, adjusted(index)-elapsed)
+		if slots[i] == 0 || (queued == 0 && slope == 0) {
 			// When no estimate remains, compare with jobs that lasted longer.
 			var sum, count time.Duration
 			for _, s := range p.samples {
@@ -91,6 +109,9 @@ func (p *reviewProgress) eta(now time.Time) string {
 			}
 			if count > 0 {
 				slots[i] = sum / count
+			} else if queued > 0 {
+				// No longer sample yet. Keep this worker busy until the next tick.
+				slots[i] = time.Second
 			} else {
 				overrun = true
 			}
@@ -115,7 +136,7 @@ func (p *reviewProgress) eta(now time.Time) string {
 				next = k
 			}
 		}
-		slots[next] += predict(index)
+		slots[next] += adjusted(index)
 	}
 	remaining := slices.Max(slots[:])
 	if remaining <= 0 {

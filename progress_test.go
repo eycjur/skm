@@ -68,3 +68,28 @@ func TestQueuedAndOverdueReviews(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestActiveReviewsCorrectEarlyETA(t *testing.T) {
+	now := time.Now()
+	// One short completion, twelve active jobs, and twelve queued.
+	p := reviewProgress{total: 25, done: 1, chars: make([]int, 25), samples: []reviewSample{{100, 10 * time.Second}}, active: map[int]time.Time{}}
+	p.chars[0] = -1
+	for i := 1; i < p.total; i++ {
+		p.chars[i] = 100
+		if i <= reviewWorkers {
+			p.active[i] = now.Add(-20 * time.Second)
+		}
+	}
+	// 120s of excess over 130s of modeled work raises the next wave
+	// from 10s to 19.23s, plus one tick for still-busy workers.
+	if got := p.eta(now); got != "20s" {
+		t.Fatalf("unexpected estimate: %s", got)
+	}
+	p.lastUpdate = time.Time{}
+	if got := p.eta(now.Add(-15 * time.Second)); got != "15s" {
+		t.Fatalf("early jobs distorted forecast: %s", got)
+	}
+	if len(p.samples) != 1 {
+		t.Fatal("recorded active jobs as completed")
+	}
+}
