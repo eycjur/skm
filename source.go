@@ -54,6 +54,18 @@ func git(dir string, args ...string) (string, error) {
 	return strings.TrimSpace(string(b)), nil
 }
 
+func supportsSparseCheckout(version string) bool {
+	var major, minor int
+	n, _ := fmt.Sscanf(version, "git version %d.%d", &major, &minor)
+	return n == 2 && (major > 2 || major == 2 && minor >= 35)
+}
+
+// Probe once across concurrent fetches, only after a cache miss.
+var sparseCheckoutAvailable = sync.OnceValues(func() (bool, error) {
+	version, err := git(".", "--version")
+	return supportsSparseCheckout(version), err
+})
+
 // mergeCheckout adds missing paths without following symlinks in either tree.
 // Both trees are from the same immutable commit.
 func mergeCheckout(src, dst string) error {
@@ -164,8 +176,18 @@ func fetch(source, ref string, paths []string, hints map[string]string) (skill, 
 	if _, err = git(tmp, "init", "-q"); err != nil {
 		return x, err
 	}
+	sparse, err := sparseCheckoutAvailable()
+	if err != nil {
+		return x, err
+	}
 	args := []string{"fetch", "-q", "--depth=1", "--no-tags"}
-	if len(paths) > 0 || len(hints) > 0 {
+	if !sparse {
+		// Older Git defaults to protocol v0, which may reject a pinned
+		// commit that is no longer a branch tip.
+		args = append([]string{"-c", "protocol.version=2"}, args...)
+		paths = nil
+		hints = nil
+	} else if len(paths) > 0 || len(hints) > 0 {
 		// A named promisor remote lets Git batch the selected blobs during checkout.
 		if _, err = git(tmp, "remote", "add", "origin", remote); err != nil {
 			return x, err

@@ -4,7 +4,7 @@ GitHub とローカルの Agent Skills を管理する CLI です。スキルご
 
 ## インストール・更新
 
-macOS / Linux（arm64・amd64）対応。GitHub からの取得には **Git 2.35.0 以上** が必要です（`git --version` で確認）。
+macOS / Linux（arm64・amd64）対応。GitHub からの取得には Git が必要です。**Git 2.35.0 以上を推奨**します。古い Git では指定コミットの全ファイルを取得するため、通信量とディスク使用量が増えます。
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/eycjur/skm/main/install.sh | sh

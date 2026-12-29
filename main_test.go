@@ -83,6 +83,20 @@ func TestLocal(t *testing.T) {
 	_, e = os.Stat(expand("~/one/SKILL.md"))
 	must(t, e)
 }
+func TestSparseCheckoutVersion(t *testing.T) {
+	for version, want := range map[string]bool{
+		"git version 2.24.4":                 false,
+		"git version 2.34.10":                false,
+		"git version 2.35.0":                 true,
+		"git version 2.39.5 (Apple Git-154)": true,
+		"git version 3.0.0":                  true,
+	} {
+		if supportsSparseCheckout(version) != want {
+			t.Errorf("unexpected sparse checkout support: %s", version)
+		}
+	}
+}
+
 func TestGit(t *testing.T) {
 	setup(t)
 	dir := expand("~/repo")
@@ -179,6 +193,11 @@ func TestConfigComments(t *testing.T) {
 
 func TestSparseInstall(t *testing.T) {
 	setup(t)
+	sparse, e := sparseCheckoutAvailable()
+	must(t, e)
+	if !sparse {
+		t.Skip("sparse checkout requires Git 2.35")
+	}
 	dir := expand("~/repo")
 	put(t, "~/.gitconfig", "[url \"file://"+dir+"\"]\n insteadOf = https://github.com/test/repo.git\n")
 	for p, n := range map[string]string{"skills/a[1]": "a", "skills/a1": "unused", "skills/b": "b", "other/c": "c", ".": "root"} {
@@ -255,15 +274,23 @@ func TestTargetedAddAndUpdate(t *testing.T) {
 	if first["foo"].Path != "skills/foo" || first["bar"].Path != "plugins/bar" {
 		t.Fatal(first)
 	}
-	absent := func(x skill, files ...string) {
+	sparse, err := sparseCheckoutAvailable()
+	must(t, err)
+	checkTree := func(x skill, files ...string) {
+		t.Helper()
 		x.Path = "."
 		for _, p := range files {
-			if _, e := os.Lstat(filepath.Join(x.dir(), p)); !os.IsNotExist(e) {
-				t.Fatalf("unexpected %s: %v", p, e)
+			_, e := os.Lstat(filepath.Join(x.dir(), p))
+			if sparse || p == ".git" {
+				if !os.IsNotExist(e) {
+					t.Fatalf("unexpected %s: %v", p, e)
+				}
+			} else {
+				must(t, e)
 			}
 		}
 	}
-	absent(first["foo"], "unrelated", "internal", ".git")
+	checkTree(first["foo"], "unrelated", "internal", ".git")
 	trace := expand("~/trace")
 	t.Setenv("GIT_TRACE", trace)
 	execute(t, "update")
@@ -272,7 +299,7 @@ func TestTargetedAddAndUpdate(t *testing.T) {
 	if !strings.Contains(string(log), "ls-remote") || strings.Contains(string(log), "git fetch") {
 		t.Fatal(string(log))
 	}
-	absent(first["foo"], "unrelated", "internal")
+	checkTree(first["foo"], "unrelated", "internal")
 	put(t, dir+"/skills/foo/extra", "new")
 	commit()
 	execute(t, "update", "foo")
@@ -280,14 +307,14 @@ func TestTargetedAddAndUpdate(t *testing.T) {
 	if next["foo"].Commit == first["foo"].Commit || next["bar"].Commit != first["bar"].Commit {
 		t.Fatal(next)
 	}
-	absent(next["foo"], "plugins", "internal", "unrelated")
+	checkTree(next["foo"], "plugins", "internal", "unrelated")
 	_, e = os.Stat(filepath.Join(next["foo"].dir(), "extra"))
 	must(t, e)
 	execute(t, "update")
 	if load(t, path)["bar"].Commit != next["foo"].Commit {
 		t.Fatal("mixed revisions not updated")
 	}
-	absent(next["foo"], "internal", "unrelated")
+	checkTree(next["foo"], "internal", "unrelated")
 	must(t, os.Rename(dir+"/plugins/bar", dir+"/renamed"))
 	put(t, dir+"/plugins/bar/SKILL.md", doc("different"))
 	commit()
