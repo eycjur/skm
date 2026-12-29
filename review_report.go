@@ -14,7 +14,7 @@ type finding struct {
 }
 
 // Keep the strongest verdict for each cause, in input order.
-func reportSkill(w io.Writer, name string, files []reviewFile, batches []*reviewBatch) error {
+func reportSkill(w io.Writer, name string, files []reviewFile, batches []*reviewBatch) (string, error) {
 	var failures []error
 	var findings []*finding
 	byID := map[string]*finding{}
@@ -50,6 +50,9 @@ func reportSkill(w io.Writer, name string, files []reviewFile, batches []*review
 				findings = append(findings, f)
 			} else if severity == "FAIL" && f.level != "FAIL" {
 				f.level, f.message = severity, message
+				if path != "" {
+					f.paths = append([]string{path}, slices.DeleteFunc(f.paths, func(p string) bool { return p == path })...)
+				}
 			}
 			if path != "" && !slices.Contains(f.paths, path) {
 				f.paths = append(f.paths, path)
@@ -64,21 +67,34 @@ func reportSkill(w io.Writer, name string, files []reviewFile, batches []*review
 			status = "WARN"
 		}
 	}
+	var binaries []string
 	for _, f := range files {
 		if f.Binary {
-			failures = append(failures, fmt.Errorf("%s: unreviewed binary %q", name, f.Path))
+			binaries = append(binaries, fmt.Sprintf("%q", f.Path))
 		}
+	}
+	if len(binaries) > 0 {
+		failures = append(failures, fmt.Errorf("%s: unreviewed binaries (%d) %s", name, len(binaries), shortPaths(binaries)))
 	}
 	if len(failures) > 0 && status != "FAIL" {
 		status = "ERROR"
 	}
-	fmt.Fprintf(w, "%s %s\n", status, name)
+	if status != "PASS" {
+		fmt.Fprintf(w, "%s %s\n", status, name)
+	}
 	for _, f := range findings {
 		fmt.Fprintf(w, "  %s %s", f.level, f.message)
 		if len(f.paths) > 0 {
-			fmt.Fprintf(w, " (%s)", strings.Join(f.paths, ", "))
+			fmt.Fprintf(w, " (%s)", shortPaths(f.paths))
 		}
 		fmt.Fprintln(w)
 	}
-	return errors.Join(failures...)
+	return status, errors.Join(failures...)
+}
+
+func shortPaths(paths []string) string {
+	if len(paths) > 2 {
+		return fmt.Sprintf("%s, %s +%d", paths[0], paths[1], len(paths)-2)
+	}
+	return strings.Join(paths, ", ")
 }

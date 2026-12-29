@@ -27,18 +27,20 @@ func TestReviewReport(t *testing.T) {
 	var out strings.Builder
 	a := &reviewBatch{verdict: "WARN", report: "WARN|cleanup|a.md|check scope"}
 	b := &reviewBatch{verdict: "WARN", report: "WARN|cleanup|b.md|same risk"}
-	must(t, reportSkill(&out, "demo", nil, []*reviewBatch{a, b}))
+	_, err := reportSkill(&out, "demo", nil, []*reviewBatch{a, b})
+	must(t, err)
 	if out.String() != "WARN demo\n  WARN check scope (a.md, b.md)\n" {
 		t.Fatal(out.String())
 	}
 	out.Reset()
 	c := &reviewBatch{verdict: "FAIL", report: "FAIL|cleanup|c.py|deletes originals"}
-	if reportSkill(&out, "demo", nil, []*reviewBatch{a, b, c}) == nil || out.String() != "FAIL demo\n  FAIL deletes originals (a.md, b.md, c.py)\n" {
+	if _, err := reportSkill(&out, "demo", nil, []*reviewBatch{a, b, c}); err == nil || out.String() != "FAIL demo\n  FAIL deletes originals (c.py, a.md +1)\n" {
 		t.Fatal(out.String())
 	}
 	out.Reset()
-	must(t, reportSkill(&out, "demo", nil, []*reviewBatch{{verdict: "PASS", report: "unnecessary details"}}))
-	if out.String() != "PASS demo\n" {
+	status, err := reportSkill(&out, "demo", nil, []*reviewBatch{{verdict: "PASS", report: "unnecessary details"}})
+	must(t, err)
+	if status != "PASS" || out.Len() != 0 {
 		t.Fatal(out.String())
 	}
 }
