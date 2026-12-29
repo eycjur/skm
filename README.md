@@ -1,19 +1,19 @@
 # skm
 
-GitHub とローカルの Agent Skills を管理する CLI です。スキルごとにコミットと配置先を `.skm-lock.json` に記録し、別の端末でも `skm install` で復元できます。取得は最大12並列で、同じリポジトリの同じコミットは一度だけ取得します。
+Manage Agent Skills from GitHub and local directories. skm records each skill’s source, GitHub commit, and target agents in `.skm-lock.json`. Share the lockfile with your dotfiles and run `skm install` to restore your setup on another machine.
 
-## インストール・更新
+## Install or upgrade
 
-macOS / Linux（arm64・amd64）対応。GitHub からの取得には Git が必要です。**Git 2.35.0 以上を推奨**します。古い Git では指定コミットの全ファイルを取得するため、通信量とディスク使用量が増えます。
+skm runs on macOS and Linux (arm64 and amd64). Fetching skills from GitHub requires Git. **Git 2.35.0 or later is recommended** for sparse checkouts. Older versions download every file at the selected commit, which uses more bandwidth and disk space.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/eycjur/skm/main/install.sh | sh
 export PATH="$HOME/.local/bin:$PATH"
 ```
 
-[最新版](https://github.com/eycjur/skm/releases/latest) の SHA-256 を照合し、`~/.local/bin/skm` にインストールします。必要に応じてシェルの起動ファイルにも PATH を設定してください。
+The installer verifies the SHA-256 checksum of the [latest release](https://github.com/eycjur/skm/releases/latest) and installs the binary at `~/.local/bin/skm`. Add the `export` line to your shell profile if needed.
 
-## 使い方
+## Quick start
 
 ```sh
 skm add anthropics/skills -s frontend-design -s pptx
@@ -22,52 +22,56 @@ skm list
 skm validate frontend-design
 ```
 
-`add` には GitHub の `owner/repo`、リポジトリの HTTPS URL、ローカルディレクトリを指定できます。`-s` を省略すると配下の全スキルを追加します。ローカルの変更はリンク経由ですぐに反映されます。
+Use a GitHub `owner/repo`, an HTTPS repository URL, or a local directory. Omit `-s` to add all skills in a source. skm uses symlinks, so local edits take effect immediately.
 
-`add -s` は `skills/名前`、`plugins/名前`、`名前` の順に探します。`install` と `update` は lock のパスを優先し、配下の資料も取得します。部分取得ではディレクトリ外のファイルは含まれません。全件追加やリポジトリ直下のスキル、候補から特定できない場合は全体を展開します。Git 履歴は保存しません。
+For `add -s NAME`, skm checks `skills/NAME`, `plugins/NAME`, then `NAME`. The `install` and `update` commands prefer the paths in the lockfile. Sparse checkouts include everything under each skill directory but omit shared files outside it.
 
-## サブコマンド
+skm checks out the full repository when you add all skills, when a skill lives at the repository root, or when the usual paths do not identify the requested skill. It discards Git history after checkout.
 
-| コマンド | 動作 |
+## Commands
+
+| Command | What it does |
 | --- | --- |
-| `skm add 配布元... [-s 名前]...` | スキルを追加。`-s`（`--skill`）は複数指定可 |
-| `skm list` | lock の名前、配布元、コミット、配置先を表示 |
-| `skm install` | lock のコミットと配置先を復元。lock は変更しない |
-| `skm sync` | 設定した配置先を全件に反映し、リンクと lock を更新。コミットは維持 |
-| `skm update [名前...]` | 指定したスキルを最新コミットに更新。省略時は全件 |
-| `skm remove 名前...` / `skm delete 名前...` | 管理リンクと lock の項目を削除。元ファイルは保持 |
-| `skm validate [--ai] [名前またはパス...]` | 指定したスキルを検証。省略時は全件 |
-| `skm help` / `skm --help` | ヘルプを表示 |
+| `skm add SOURCE... [-s NAME]...` | Add skills. Repeat `-s` or `--skill` to select multiple names. |
+| `skm list` | Show each skill’s name, source, commit, and target agents. |
+| `skm install` | Restore pinned commits and target agents without changing the lockfile. |
+| `skm sync` | Apply the configured agents to all skills. Update links and the lockfile while keeping commits pinned. |
+| `skm update [NAME...]` | Update selected skills to the latest commit. Omit names to update all skills. |
+| `skm remove NAME...` / `skm delete NAME...` | Remove managed links and lockfile entries. Keep the source files. |
+| `skm validate [--ai] [NAME_OR_PATH...]` | Check selected skills. Omit names and paths to check all registered skills. |
+| `skm help` / `skm --help` | Show help. |
 
-## 設定方法
+## Configuration
 
-`~/.config/skm/config.json` に必要な項目だけ指定します。`//` と `/* … */` のコメントが使えます。末尾のカンマは使えません。
+All settings in `~/.config/skm/config.json` are optional. The file supports `//` and `/* … */` comments. Trailing commas are invalid.
 
-| 項目 | 用途 | 既定値 |
+| Key | Purpose | Default |
 | --- | --- | --- |
-| `lockFile` | 共有する lock の保存先 | `~/.skm-lock.json` |
-| `agents` | スキルの配置先 | `["agents", "claude", "codex"]` |
-| `aiCommand` | `validate --ai` で起動するコマンドと引数 | 未設定 |
+| `lockFile` | Path to the shared lockfile | `~/.skm-lock.json` |
+| `agents` | Where to link skills | `["agents", "claude", "codex"]` |
+| `aiCommand` | Command and arguments for `validate --ai` | Unset |
 
-### lockFile と agents
+### lockFile and agents
 
-dotfiles で共有する場合は、初回の追加前に設定します。
+To keep the lockfile in your dotfiles repository, configure it before adding your first skill.
 
 ```jsonc
 {
   "lockFile": "~/dotfiles/.skm-lock.json",
-  // 配置先のディレクトリは自動作成
+  // skm creates missing directories automatically.
   "agents": ["agents", "claude", "codex", "grok"]
 }
 ```
 
-`agents` には `agents`、`claude`、`codex`、`cursor`、`grok` のほか、`~/` から始まるパスと絶対パスを指定できます。設定、lock、ローカルスキルを Git で共有し、別の端末で `skm install` を実行します。配置先を変更したら `skm sync` で反映します。
+The `agents` array accepts `agents`, `claude`, `codex`, `cursor`, `grok`, absolute paths, and paths starting with `~/`. Share your configuration, lockfile, and local skills through Git. Run `skm install` on each new machine and `skm sync` after changing the target agents.
 
-端末のリンク情報と取得済みファイルは `~/.local/share/skm/` に保存されます。lock を切り替えると、以前の lock だけにある管理リンクは解除されます。
+skm stores downloaded files and tracks this machine’s links in `~/.local/share/skm/`. Switching lockfiles removes managed links that appear only in the previous lockfile.
 
 ### aiCommand
 
-`skm validate 名前` はローカルで `SKILL.md` の形式と配下のファイルが読み取れるかを確認します。AI による内容の検証には、使用する CLI にログインし、次のどちらかの `aiCommand` を設定に追加します。
+`skm validate NAME` checks the format of `SKILL.md` and verifies that files in the skill directory are readable. It runs locally without AI.
+
+For an AI review, sign in to your preferred CLI and add one of the following `aiCommand` entries to your configuration.
 
 **[Codex CLI](https://developers.openai.com/codex/cli/reference/)**
 
@@ -94,39 +98,50 @@ dotfiles で共有する場合は、初回の追加前に設定します。
 }
 ```
 
-Claude Code の `--tools` 直後の空文字列は、組み込みツールを無効にするために必要です。ローカルの Ollama を使う場合は `"aiCommand": ["ollama", "run", "qwen3:8b"]` と指定します。
+For Claude Code, keep the empty string after `--tools` to disable built-in tools. To use Ollama locally, set `"aiCommand": ["ollama", "run", "qwen3:8b"]`.
 
 ```sh
 skm validate --ai frontend-design
 skm validate --ai ~/dotfiles/skills/my-skill
 ```
 
-**送信前に対象を確認してください。** 名前やパスを省略すると登録済みの全スキルが対象です。
+**Check what you’re sending.** If you omit the name or path, skm reviews every registered skill.
 
-- `--ai` は `SKILL.md`、スクリプト、参照資料など、配下の UTF-8 テキストを相対パス付きで指定コマンドに渡します。隠しファイルも含みます。`.git` は除外します。
-- 内部のリンクや特殊ファイル、`.env`、`.env.*`（`.env.example` を除く）があるスキルは送信を中止します。バイナリは送信せず、未検証として非ゼロで終了します。
-- 検証は最大3並列です。大きな入力は約48 KiB ごとに分けて個別に判定します。全応答の先頭行が `PASS` の場合のみ成功します。
-- skm は外部コマンドを隔離しません。機密情報を含むファイル、送信先、実行権限を確認してください。AI の判定は安全性を保証しません。
+- `--ai` sends the configured command all UTF-8 text and relative paths under each skill directory, including `SKILL.md`, scripts, reference material, and hidden files. It excludes `.git`.
+- skm blocks the entire skill if it contains a symlink, a special file, `.env`, or `.env.*` other than `.env.example`. It skips binary files, reports them as unreviewed, and exits with a nonzero status.
+- skm runs up to three checks at a time. It splits large inputs into batches of about 48 KiB and reviews each independently. Every response must start with `PASS` on its own line.
+- skm does not sandbox external commands. Check for sensitive files, confirm where the command sends data, and review its permissions. A passing AI review does not guarantee safety.
 
-## 実測値
+## Benchmarks
 
-v0.1.3 · Linux arm64 · Git 2.53.0 · [dotfiles](https://github.com/eycjur/dotfiles/tree/118b2e392cd5746157cdf5ae6a9776ae3d6f62da) の24件（GitHub 12リポジトリの18件とローカル6件）を3か所に配置。
+skm v0.1.3 on Linux arm64 with Git 2.53.0. The [dotfiles snapshot](https://github.com/eycjur/dotfiles/tree/118b2e392cd5746157cdf5ae6a9776ae3d6f62da) contains 24 skills linked to three destinations, with 18 skills from 12 GitHub repositories and six local skills. skm fetches up to 12 repositories concurrently and fetches each repository and commit pair only once.
 
-| 操作 | 回数 | 中央値 | 最小–最大 |
+| Operation | Runs | Median | Min–max |
 | --- | ---: | ---: | ---: |
-| 初回の `install`（72リンク作成） | 5 | 4.40 秒 | 4.11–5.91 秒 |
-| 変更なしの `install` | 30 | 1.60 ms | 1.41–2.06 ms |
-| `sync` で Cursor を追加（24リンク作成） | 30 | 2.05 ms | 1.75–2.39 ms |
-| ローカル6件の `add`（18リンク作成） | 30 | 0.94 ms | 0.89–1.21 ms |
+| Cold `install` (72 links created) | 5 | 4.40 s | 4.11–5.91 s |
+| `install` with no changes | 30 | 1.60 ms | 1.41–2.06 ms |
+| `sync` to add Cursor (24 links created) | 30 | 2.05 ms | 1.75–2.39 ms |
+| `add` six local skills (18 links created) | 30 | 0.94 ms | 0.89–1.21 ms |
 
-CLI の起動から終了までを計測し、各回のリンク数と参照先を確認しました。初回は skm のキャッシュが空の状態で、GitHub との通信時間を含みます。回線や端末によって結果は変わります。
+Timings cover CLI startup through exit. The benchmark checks link counts and targets after each run. Cold installs start with an empty skm cache and include GitHub network time. Results vary by machine and connection.
 
-初回の中央値は [v0.1.1](bench/v0.1.1.csv) で13.48秒、[v0.1.2](bench/v0.1.2.csv) で4.80秒でした。
+Median cold install times were 13.48 s in [v0.1.1](bench/v0.1.1.csv) and 4.80 s in [v0.1.2](bench/v0.1.2.csv).
 
-[測定記録](bench/v0.1.3.csv) · [測定用 lock](bench/skm-lock.json) · [再現用スクリプト](bench/measure.py)（`python3 bench/measure.py "$(command -v skm)" ~/dotfiles`）
+[Raw results](bench/v0.1.3.csv) · [Benchmark lockfile](bench/skm-lock.json) · [Benchmark script](bench/measure.py)
 
-## 開発・ライセンス
+```sh
+python3 bench/measure.py "$(command -v skm)" ~/dotfiles
+```
 
-Go 1.24 以上と Git で `go build -o skm .`、`go test -race ./...`、`go vet ./...` を実行できます。配布物の作成は `./release.sh` です。
+## Development and license
 
-[MIT](LICENSE) · [依存ライブラリのライセンス](THIRD_PARTY_NOTICES)。各スキルには配布元のライセンスが適用されます。
+With Go 1.24 or later and Git installed, run the following commands to build, test, and package skm.
+
+```sh
+go build -o skm .
+go test -race ./...
+go vet ./...
+./release.sh
+```
+
+skm uses the [MIT license](LICENSE). See [third-party notices](THIRD_PARTY_NOTICES) for dependency licenses. Each skill retains its original license.
