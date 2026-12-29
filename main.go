@@ -15,7 +15,6 @@ const help = `skm — agent skill manager
   skm add SOURCE... [-s NAME]...   GitHub owner/repo or local directory
   skm remove|delete NAME...
   skm list
-  skm find QUERY
   skm update [NAME...]
   skm validate [--ai] [NAME|PATH...]
   skm install                       restore locked commits and agents
@@ -117,9 +116,6 @@ func run(argv []string) error {
 		return nil
 	}
 	cmd, args := argv[0], argv[1:]
-	if cmd == "find" {
-		return find(strings.Join(args, " "))
-	}
 	if !filepath.IsAbs(os.Getenv("HOME")) {
 		return errors.New("HOME must be absolute")
 	}

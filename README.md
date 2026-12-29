@@ -16,7 +16,6 @@ export PATH="$HOME/.local/bin:$PATH"
 ## 使い方
 
 ```sh
-skm find frontend-design
 skm add anthropics/skills -s frontend-design -s pptx
 skm add ~/dotfiles/skills ./my-skills
 skm list
@@ -25,12 +24,18 @@ skm validate frontend-design
 
 `add` には GitHub の `owner/repo`、リポジトリの HTTPS URL、ローカルディレクトリを指定できます。`-s` を省略すると配下の全スキルを追加します。ローカルの変更はリンク経由ですぐに反映されます。
 
-| コマンド | いつ使うか |
+## サブコマンド
+
+| コマンド | 動作 |
 | --- | --- |
-| `skm install` | 別の端末で lock を復元する。lock は変更しない |
-| `skm sync` | 設定の配置先を全スキルに反映し、リンクと lock を更新する。コミットは維持 |
-| `skm update [名前...]` | 指定したスキルを最新コミットに更新する。省略時は全件 |
-| `skm remove 名前...` または `skm delete 名前...` | 管理リンクと lock の項目を削除する。元ファイルは保持 |
+| `skm add 配布元... [-s 名前]...` | スキルを追加。`-s`（`--skill`）は複数指定可 |
+| `skm list` | lock の名前、配布元、コミット、配置先を表示 |
+| `skm install` | lock のコミットと配置先を復元。lock は変更しない |
+| `skm sync` | 設定した配置先を全件に反映し、リンクと lock を更新。コミットは維持 |
+| `skm update [名前...]` | 指定したスキルを最新コミットに更新。省略時は全件 |
+| `skm remove 名前...` / `skm delete 名前...` | 管理リンクと lock の項目を削除。元ファイルは保持 |
+| `skm validate [--ai] [名前またはパス...]` | 指定したスキルを検証。省略時は全件 |
+| `skm help` / `skm --help` | ヘルプを表示 |
 
 ## dotfiles で共有する
 
@@ -40,7 +45,7 @@ skm validate frontend-design
 {
   "lockFile": "~/dotfiles/.skm-lock.json",
   // 配置先のディレクトリは自動作成
-  "agents": ["agents", "claude", "codex", "grok", "~/.gemini/config/skills"]
+  "agents": ["agents", "claude", "codex", "grok"]
 }
 ```
 
@@ -54,11 +59,15 @@ skm validate frontend-design
 
 端末ごとのリンク情報と取得済みコミットは `~/.local/share/skm/` に残ります。管理対象の lock は端末ごとに1つです。切り替えると、以前の lock にしかない管理リンクは解除されます。
 
-## 検証
+## 検証とセキュリティ
 
-`skm validate` は AI を使わず、全件の `SKILL.md` の名前・説明・本文を確認します。名前やパスで対象を絞れます。
+`skm validate` はローカルで `SKILL.md` の名前・説明・本文を検査します。AI は使用しません。
 
-`--ai` を付けたときだけ、`aiCommand` で指定した外部コマンドを呼び出します。既定のモデルはありません。例えば Ollama を使う場合は、設定に `"aiCommand": ["ollama", "run", "qwen3:8b"]` を追加し、`skm validate --ai` を実行します。指定コマンドに `SKILL.md` 全文を渡すため、送信先と実行権限を確認してください。先頭行が `PASS` の場合のみ成功します。付属スクリプトは検査しません。
+`skm validate --ai 名前` では、情報流出、破壊的操作、権限昇格、プロンプトインジェクションなども AI に確認させます。既定のモデルはありません。例えばローカルの Ollama を使う場合は `config.json` に `"aiCommand": ["ollama", "run", "qwen3:8b"]` を追加します。
+
+- `--ai` は指定コマンドに **SKILL.md 全文** を渡します。ファイル自体がシンボリックリンクの場合は送信を拒否します。
+- コマンドは利用者の権限で動作し、skm は実行環境を隔離しません。送信先を確認し、ツール実行機能のない信頼できるモデルを使ってください。
+- AI の応答の先頭行が `PASS` の場合のみ成功します。安全性を保証するものではありません。付属スクリプトは別途確認してください。
 
 ## 実測値
 
