@@ -253,6 +253,7 @@ type reviewProgress struct {
 	active        map[int]time.Time
 	done, total   int
 	completedTime time.Duration
+	durations     []time.Duration
 }
 
 func (p reviewProgress) eta(now time.Time) string {
@@ -265,13 +266,32 @@ func (p reviewProgress) eta(now time.Time) string {
 	avg := p.completedTime / time.Duration(p.done)
 	// Estimate when each worker next becomes free, then distribute queued jobs.
 	var slots [reviewWorkers]time.Duration
+	queued := p.total - p.done - len(p.active)
+	var longest time.Duration
 	i := 0
 	for _, start := range p.active {
-		slots[i] = max(0, avg-now.Sub(start))
+		elapsed := now.Sub(start)
+		longest = max(longest, elapsed)
+		slots[i] = max(0, avg-elapsed)
+		if queued == 0 {
+			// A running job has already outlasted all shorter samples.
+			var sum, count time.Duration
+			for _, duration := range p.durations {
+				if duration > elapsed {
+					sum += duration - elapsed
+					count++
+				}
+			}
+			if count > 0 {
+				slots[i] = sum / count
+			}
+		}
 		i++
 	}
+	if queued == 0 && longest >= slices.Max(p.durations) {
+		return fmt.Sprintf("-- (longest %s)", longest.Truncate(time.Second))
+	}
 	slices.Sort(slots[:])
-	queued := p.total - p.done - len(p.active)
 	remaining := slots[reviewWorkers-1] + time.Duration(queued/reviewWorkers)*avg
 	if extra := queued % reviewWorkers; extra > 0 {
 		remaining = max(remaining, slots[extra-1]+time.Duration(queued/reviewWorkers+1)*avg)
@@ -335,7 +355,9 @@ func runReviews(w io.Writer, jobs []*reviewBatch, command []string) {
 				p.active[e.index] = e.at
 				continue
 			}
-			p.completedTime += e.at.Sub(p.active[e.index])
+			duration := e.at.Sub(p.active[e.index])
+			p.durations = append(p.durations, duration)
+			p.completedTime += duration
 			delete(p.active, e.index)
 			p.done++
 			show()

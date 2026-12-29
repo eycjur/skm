@@ -163,8 +163,8 @@ func TestDefaultGlobal(t *testing.T) {
 
 func TestReviewETA(t *testing.T) {
 	start := time.Now()
-	p := reviewProgress{started: start, done: 1, total: 3, completedTime: 10 * time.Second, active: map[int]time.Time{1: start, 2: start.Add(3 * time.Second)}}
-	for seconds, want := range map[int]string{10: "3s", 11: "2s", 12: "1s", 13: "--"} {
+	p := reviewProgress{started: start, done: 1, total: 3, completedTime: 10 * time.Second, durations: []time.Duration{10 * time.Second}, active: map[int]time.Time{1: start, 2: start.Add(3 * time.Second)}}
+	for seconds, want := range map[int]string{7: "6s", 8: "5s", 9: "4s", 11: "-- (longest 11s)"} {
 		if got := p.eta(start.Add(time.Duration(seconds) * time.Second)); got != want {
 			t.Errorf("at %ds: got %s, want %s", seconds, got, want)
 		}
@@ -184,5 +184,17 @@ func TestReviewCommandFailure(t *testing.T) {
 	runReviews(&out, []*reviewBatch{b}, []string{"sh", "-c", "cat >/dev/null; echo rate-limit >&2; exit 2"})
 	if b.err == nil || b.err.Error() != "exit status 2" || b.report != "rate-limit" || strings.Contains(out.String(), "rate-limit") {
 		t.Fatal(out.String())
+	}
+}
+
+func TestReviewSlowTail(t *testing.T) {
+	start := time.Now()
+	p := reviewProgress{started: start, done: 4, total: 5, completedTime: 120 * time.Second,
+		durations: []time.Duration{10 * time.Second, 10 * time.Second, 40 * time.Second, 60 * time.Second},
+		active:    map[int]time.Time{4: start}}
+	for elapsed, want := range map[int]string{35: "15s", 36: "14s", 45: "15s", 59: "1s", 61: "-- (longest 1m1s)"} {
+		if got := p.eta(start.Add(time.Duration(elapsed) * time.Second)); got != want {
+			t.Errorf("at %ds got %s, want %s", elapsed, got, want)
+		}
 	}
 }
