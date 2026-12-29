@@ -1,0 +1,84 @@
+package main
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"slices"
+	"strings"
+)
+
+type finding struct {
+	level, message string
+	paths          []string
+}
+
+// Keep the strongest verdict for each cause, in input order.
+func reportSkill(w io.Writer, name string, files []reviewFile, batches []*reviewBatch) error {
+	var failures []error
+	var findings []*finding
+	byID := map[string]*finding{}
+	status := "PASS"
+	for i, b := range batches {
+		if b.err != nil {
+			failures = append(failures, fmt.Errorf("%s [%d/%d]: %w", name, i+1, len(batches), b.err))
+			if b.report != "" {
+				fmt.Fprintf(w, "ERROR %s [%d/%d] %s\n", name, i+1, len(batches), b.report)
+			}
+			continue
+		}
+		level := b.verdict
+		for _, line := range strings.Split(b.report, "\n") {
+			line = strings.TrimSpace(line)
+			if line == "" {
+				continue
+			}
+			parts := strings.SplitN(line, "|", 4)
+			severity, id, path, message := level, line, "", line
+			if len(parts) == 4 && (parts[0] == "FAIL" || parts[0] == "WARN") && strings.TrimSpace(parts[1]) != "" {
+				severity, id, path, message = parts[0], strings.TrimSpace(parts[1]), strings.TrimSpace(parts[2]), strings.TrimSpace(parts[3])
+				if severity == "FAIL" || level == "PASS" {
+					level = severity
+				}
+			} else if level == "PASS" {
+				continue
+			}
+			f := byID[id]
+			if f == nil {
+				f = &finding{level: severity, message: message}
+				byID[id] = f
+				findings = append(findings, f)
+			} else if severity == "FAIL" && f.level != "FAIL" {
+				f.level, f.message = severity, message
+			}
+			if path != "" && !slices.Contains(f.paths, path) {
+				f.paths = append(f.paths, path)
+			}
+		}
+		if level == "FAIL" {
+			if status != "FAIL" {
+				failures = append(failures, fmt.Errorf("%s [%d/%d]: AI review did not pass", name, i+1, len(batches)))
+			}
+			status = "FAIL"
+		} else if level == "WARN" && status == "PASS" {
+			status = "WARN"
+		}
+	}
+	for _, f := range files {
+		if f.Binary {
+			failures = append(failures, fmt.Errorf("%s: unreviewed binary %q", name, f.Path))
+		}
+	}
+	if len(failures) > 0 && status != "FAIL" {
+		status = "ERROR"
+	}
+	fmt.Fprintf(w, "%s %s\n", status, name)
+	for _, f := range findings {
+		fmt.Fprintf(w, "  %s %s", f.level, f.message)
+		if len(f.paths) > 0 {
+			fmt.Fprintf(w, " (%s)", strings.Join(f.paths, ", "))
+		}
+		fmt.Fprintln(w)
+	}
+	return errors.Join(failures...)
+}

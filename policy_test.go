@@ -127,13 +127,13 @@ func TestReports(t *testing.T) {
 }
 func TestReviewProgress(t *testing.T) {
 	var out strings.Builder
-	jobs := []*reviewBatch{{label: "a [1/1]"}, {label: "b [1/1]"}}
+	jobs := []*reviewBatch{{}, {}}
 	runReviews(&out, jobs, []string{"sh", "-c", "cat >/dev/null; echo FAIL; echo review-reason"})
 	if out.String() != "AI 0.0% (0/2) ETA --\nAI 50.0% (1/2) ETA 1s\nAI 100.0% (2/2) ETA 0s\n" {
 		t.Fatal(out.String())
 	}
 	for _, b := range jobs {
-		if b.err == nil || b.report != "FAIL\nreview-reason" {
+		if b.err != nil || b.verdict != "FAIL" || b.report != "review-reason" {
 			t.Fatal("missing final report", b)
 		}
 	}
@@ -167,7 +167,7 @@ func TestReviewETA(t *testing.T) {
 }
 func TestReviewCommandFailure(t *testing.T) {
 	var out strings.Builder
-	b := &reviewBatch{label: "a"}
+	b := &reviewBatch{}
 	runReviews(&out, []*reviewBatch{b}, []string{"sh", "-c", "cat >/dev/null; echo rate-limit >&2; exit 2"})
 	if b.err == nil || b.err.Error() != "exit status 2" || b.report != "rate-limit" || strings.Contains(out.String(), "rate-limit") {
 		t.Fatal(out.String())

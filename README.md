@@ -92,7 +92,9 @@ For dotfiles, run `skm install -g` on each machine and `skm sync -g` after chang
 }
 ```
 
-skm reviews up to 12 batches (about 256 KiB each) at a time. Progress shows overall completion and estimated time remaining. Individual reports and failures appear at the end. Each response must start with `PASS` on its own line to pass.
+skm reviews up to 12 batches in parallel. Each receives the full `SKILL.md`, a file list, and up to about 256 KiB of other text. Progress shows overall completion and estimated time remaining.
+
+Results are grouped by skill. The CLI must return `PASS`, `WARN` (conditional risk), or `FAIL` (serious risk) on the first line. Warnings alone exit successfully. Failed reviews, command errors, invalid responses, and unreviewed binaries return a nonzero exit code.
 
 ## License
 

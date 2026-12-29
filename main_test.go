@@ -411,7 +411,7 @@ func TestReviewChunks(t *testing.T) {
 	batches := splitReview([]reviewFile{{Path: "notes.md", Text: text}})
 	var joined strings.Builder
 	for _, batch := range batches {
-		for _, file := range batch.files {
+		for _, file := range batch.Files {
 			if file.Path != "notes.md" || !utf8.ValidString(file.Text) || len(file.Text) > batchBytes {
 				t.Fatal("invalid chunk")
 			}
