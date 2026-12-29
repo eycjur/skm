@@ -11,7 +11,7 @@ curl -fsSL https://raw.githubusercontent.com/eycjur/skm/main/install.sh | sh
 export PATH="$HOME/.local/bin:$PATH"
 ```
 
-Run the same installer again to upgrade skm. The installer verifies the SHA-256 checksum of the [latest release](https://github.com/eycjur/skm/releases/latest) and installs the binary at `~/.local/bin/skm`. Add the `export` line to your shell profile if needed.
+From v0.2.1 onward, run `skm self-update` or `skm upgrade` to replace the running executable with the latest release. Its directory must be writable. Both commands verify the archive checksum before replacing the binary and leave skills and lockfiles alone. For older versions, rerun the installer above. The installer verifies the SHA-256 checksum of the [latest release](https://github.com/eycjur/skm/releases/latest) and installs the binary at `~/.local/bin/skm`. Add the `export` line to your shell profile if needed.
 
 ## Quick start
 
@@ -55,6 +55,7 @@ All commands accept `-g` or `--global` before or after the command name.
 | `skm update --dry-run [NAME...]` | Preview remote commits and checks without downloading skill files or changing links or the lockfile. |
 | `skm remove NAME...` / `skm delete NAME...` | Remove managed links and lockfile entries. Keep the source files. |
 | `skm validate [--ai] [NAME_OR_PATH...]` | Check selected skills. Omit names and paths to check all registered skills. |
+| `skm self-update` / `skm upgrade` | Upgrade skm itself to the latest release. |
 | `skm help` / `skm --help` | Show help. |
 
 ### Signatures and audits

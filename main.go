@@ -18,6 +18,7 @@ const help = `skm — agent skill manager
   skm remove|delete NAME...
   skm list
   skm update [--dry-run] [NAME...]
+  skm self-update|upgrade           update the skm executable
   skm validate [--ai] [NAME|PATH...]
   skm install                       restore locked commits and agents
   skm sync                          also reconcile configured agents
@@ -134,6 +135,12 @@ func run(argv []string) error {
 	cmd, args := argv[0], argv[1:]
 	if dry && cmd != "update" {
 		return errors.New("--dry-run requires update")
+	}
+	if cmd == "self-update" || cmd == "upgrade" {
+		if len(args) != 0 {
+			return errors.New(help)
+		}
+		return selfUpdate()
 	}
 	if !filepath.IsAbs(os.Getenv("HOME")) {
 		return errors.New("HOME must be absolute")
