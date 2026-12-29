@@ -92,7 +92,7 @@ For dotfiles, run `skm install -g` on each machine and `skm sync -g` after chang
 }
 ```
 
-skm reviews up to 12 batches in parallel. Each receives the full `SKILL.md`, a file list, and up to about 384 KiB of other text. Terminal progress refreshes every second with elapsed time and estimated time remaining. ETA estimates fixed overhead and time per input character from completed batches in the current run. It uses average timings until a usable trend emerges. Set `NO_COLOR=1` to disable status colors.
+skm reviews up to 12 batches in parallel. Each receives the full `SKILL.md`, a file list, and up to about 384 KiB of other text. Terminal progress shows the completion percentage, batch count, and elapsed time. It refreshes every second. Set `NO_COLOR=1` to disable status colors.
 
 The summary counts each skill once at its highest severity. Details group findings by `FAIL`, `ERROR`, then `WARN`. A skill can appear in multiple groups, each with its own finding count. Passing skills appear only in the summary. Binary files are excluded from AI review. A pass covers only the reviewed text.
 

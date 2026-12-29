@@ -8,8 +8,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
-	"unicode/utf8"
 )
 
 type mockTransport func(*http.Request) (*http.Response, error)
@@ -131,7 +129,7 @@ func TestReviewProgress(t *testing.T) {
 	jobs := []*reviewBatch{{}, {}}
 	runReviews(&out, jobs, []string{"sh", "-c", "cat >/dev/null; echo FAIL; echo review-reason"})
 	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
-	if len(lines) != 3 || !strings.HasPrefix(lines[0], "AI 0.0% (0/2) elapsed 0s ETA --") || !strings.HasPrefix(lines[1], "AI 50.0% (1/2) elapsed ") || !strings.HasSuffix(lines[2], "ETA 0s") {
+	if len(lines) != 3 || lines[0] != "AI 0.0% (0/2) elapsed 0s" || !strings.HasPrefix(lines[1], "AI 50.0% (1/2) elapsed ") || !strings.HasPrefix(lines[2], "AI 100.0% (2/2) elapsed ") || strings.Contains(out.String(), "ETA") {
 		t.Fatal(out.String())
 	}
 	for _, b := range jobs {
@@ -162,66 +160,11 @@ func TestDefaultGlobal(t *testing.T) {
 	}
 }
 
-func TestReviewETA(t *testing.T) {
-	start := time.Now()
-	p := reviewProgress{started: start, done: 1, total: 3, chars: []int{-1, 10, 10}, samples: []reviewSample{{10, 10 * time.Second}}, active: map[int]time.Time{1: start, 2: start.Add(3 * time.Second)}}
-	for seconds, want := range map[int]string{7: "6s", 8: "5s", 9: "4s", 11: "-- (longest 11s)"} {
-		if got := p.eta(start.Add(time.Duration(seconds) * time.Second)); got != want {
-			t.Errorf("at %ds: got %s, want %s", seconds, got, want)
-		}
-	}
-	p.total = 1 + reviewWorkers + 1
-	p.chars = append(p.chars, make([]int, p.total-len(p.chars))...)
-	if got := p.eta(start.Add(5 * time.Second)); got != "15s" {
-		t.Fatal(got)
-	}
-	p.done = p.total
-	if p.eta(start) != "0s" {
-		t.Fatal("not finished")
-	}
-}
 func TestReviewCommandFailure(t *testing.T) {
 	var out strings.Builder
 	b := &reviewBatch{}
 	runReviews(&out, []*reviewBatch{b}, []string{"sh", "-c", "cat >/dev/null; echo rate-limit >&2; exit 2"})
 	if b.err == nil || b.err.Error() != "exit status 2" || b.report != "rate-limit" || strings.Contains(out.String(), "rate-limit") {
 		t.Fatal(out.String())
-	}
-}
-
-func TestReviewSlowTail(t *testing.T) {
-	start := time.Now()
-	p := reviewProgress{started: start, done: 4, total: 5, chars: []int{-1, -1, -1, -1, 10},
-		samples: []reviewSample{{10, 10 * time.Second}, {10, 10 * time.Second}, {10, 40 * time.Second}, {10, 60 * time.Second}},
-		active:  map[int]time.Time{4: start}}
-	for elapsed, want := range map[int]string{35: "15s", 36: "14s", 45: "15s", 59: "1s", 61: "-- (longest 1m1s)"} {
-		if got := p.eta(start.Add(time.Duration(elapsed) * time.Second)); got != want {
-			t.Errorf("at %ds got %s, want %s", elapsed, got, want)
-		}
-	}
-}
-
-func TestLinearReviewETA(t *testing.T) {
-	start := time.Now()
-	samples := []reviewSample{{100, 12 * time.Second}, {200, 14 * time.Second}, {300, 16 * time.Second}}
-	intercept, slope := fitReviewTime(samples)
-	if intercept != float64(10*time.Second) || slope != float64(20*time.Millisecond) {
-		t.Fatal(intercept, slope)
-	}
-	p := reviewProgress{done: 3, total: 5, chars: []int{-1, -1, -1, 500, 1000}, samples: samples, active: map[int]time.Time{3: start, 4: start}}
-	if got := p.eta(start.Add(18 * time.Second)); got != "12s" {
-		t.Fatal(got)
-	}
-	delete(p.active, 4)
-	if got := p.eta(start.Add(18 * time.Second)); got != "30s" {
-		t.Fatal(got)
-	}
-	samples[0].duration = 20 * time.Second
-	if _, slope := fitReviewTime(samples); slope != 0 {
-		t.Fatal("expected mean for negative slope")
-	}
-	a := reviewBatch{Skill: "あ", Files: []reviewFile{{Text: "漢字"}}}
-	if a.inputChars() != utf8.RuneCountInString(reviewPrompt)+3 {
-		t.Fatal("expected characters, not bytes")
 	}
 }
