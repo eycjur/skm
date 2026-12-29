@@ -1,0 +1,137 @@
+package main
+
+import (
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+type mockTransport func(*http.Request) (*http.Response, error)
+
+func (m mockTransport) RoundTrip(r *http.Request) (*http.Response, error) { return m(r) }
+func mockChecks(t *testing.T, status, reason string) {
+	t.Helper()
+	old := securityClient
+	t.Cleanup(func() { securityClient = old })
+	securityClient = &http.Client{Transport: mockTransport(func(r *http.Request) (*http.Response, error) {
+		code, body := 200, `{"visibility":"public"}`
+		if status == "private" {
+			body = `{"visibility":"private"}`
+			if r.URL.Host == "www.skills.sh" {
+				t.Error("disclosed private repo")
+			}
+		}
+		p := r.URL.Path
+		if strings.Contains(p, "/commits/") {
+			body = fmt.Sprintf(`{"sha":%q,"commit":{"verification":{"verified":%t,"reason":%q}}}`, filepath.Base(p), reason == "valid", reason)
+		} else if r.URL.Host == "www.skills.sh" {
+			switch status {
+			case "fail":
+				body = `{"source":"test/repo","slug":"foo","audits":[{"provider":"demo","slug":"demo","status":"fail","riskLevel":"critical"}]}`
+			case "missing":
+				code = 404
+				body = `{"error":"not_found"}`
+			case "offline":
+				code = 503
+			default:
+				body = fmt.Sprintf(`{"source":"test/repo","slug":%q,"audits":[{"provider":"demo","status":%q}]}`, filepath.Base(p), status)
+			}
+		}
+		return &http.Response{StatusCode: code, Body: io.NopCloser(strings.NewReader(body))}, nil
+	})}
+}
+
+func TestScopes(t *testing.T) {
+	setup(t)
+	put(t, "src/one/SKILL.md", doc("one"))
+	must(t, run([]string{"add", "./src"}))
+	local := load(t, ".skm-lock.json")["one"]
+	if local.Source != "./src" {
+		t.Fatal(local)
+	}
+	execute(t, "add", "./src")
+	for _, p := range []string{"~/.agents/skills/one", ".agents/skills/one"} {
+		_, e := os.Stat(expand(p))
+		must(t, e)
+	}
+	must(t, run([]string{"remove", "one"}))
+	if _, e := os.Lstat(".agents/skills/one"); !os.IsNotExist(e) {
+		t.Fatal("project link retained")
+	}
+	_, e := os.Stat(expand("~/.agents/skills/one"))
+	must(t, e)
+}
+
+func TestTagSHAAndPreview(t *testing.T) {
+	setup(t)
+	mockChecks(t, "fail", "unsigned")
+	dir := expand("~/repo")
+	put(t, "~/.gitconfig", "[url \"file://"+dir+"\"]\n insteadOf = https://github.com/test/repo.git\n[user]\n name = test\n email = test@example.org\n")
+	put(t, dir+"/skills/foo/SKILL.md", doc("foo"))
+	g := func(args ...string) string { out, e := git(dir, args...); must(t, e); return out }
+	g("init", "-q")
+	g("config", "uploadpack.allowFilter", "true")
+	g("add", ".")
+	g("commit", "-qm", "one")
+	g("tag", "-a", "v1", "-m", "release")
+	g("tag", "release/one")
+	old := g("rev-parse", "HEAD")
+	g("commit", "--allow-empty", "-qm", "two")
+	head := g("rev-parse", "HEAD")
+	const lockPath = ".skm-lock.json"
+	for _, ref := range []string{"v1", "release/one", old} {
+		must(t, run([]string{"add", "test/repo@" + ref, "-s", "foo"}))
+		if load(t, lockPath)["foo"].Commit != old {
+			t.Fatal(ref)
+		}
+		must(t, run([]string{"install"}))
+		must(t, run([]string{"update", "--dry-run", "foo"}))
+		if load(t, lockPath)["foo"].Commit != old {
+			t.Fatal("preview changed lock")
+		}
+		dest, e := os.Readlink(".agents/skills/foo")
+		must(t, e)
+		if !strings.Contains(dest, old) {
+			t.Fatal(dest)
+		}
+		must(t, run([]string{"update", "foo"}))
+		if load(t, lockPath)["foo"].Commit != head {
+			t.Fatal("did not advance", ref)
+		}
+	}
+	for _, args := range [][]string{{"add", "test/repo@missing"}, {"update", "--dry-run", "absent"}, {"install", "--dry-run"}} {
+		if run(args) == nil {
+			t.Fatal(args)
+		}
+	}
+}
+func TestReports(t *testing.T) {
+	s := skills{"foo": {Source: "test/repo", Commit: strings.Repeat("a", 40)}}
+	for _, tc := range []struct{ status, reason, want string }{
+		{"pass", "valid", "signature=verified audit=audited"},
+		{"missing", "unsigned", "signature=unsigned audit=not audited"},
+		{"offline", "gpgverify_error", "signature=unknown audit=unavailable"},
+		{"fail", "bad_email", "signature=unverified (bad_email) audit=WARNING \"demo\" fail CRITICAL https://skills.sh/test/repo/foo/security/demo"},
+		{"private", "valid", "signature=verified audit=not checked (private or missing)"},
+	} {
+		mockChecks(t, tc.status, tc.reason)
+		if got := assess(s)["foo"].String(); got != tc.want {
+			t.Errorf("%s: %s", tc.status, got)
+		}
+	}
+}
+func TestReviewProgress(t *testing.T) {
+	var out strings.Builder
+	jobs := []*reviewBatch{{label: "a [1/1]"}, {label: "b [1/1]"}}
+	runReviews(&out, jobs, []string{"sh", "-c", "cat >/dev/null; sleep 0.1; echo FAIL"}, 5*time.Millisecond)
+	for _, part := range []string{"0% (0/2)", "running:", "50% (1/2)", "100% (2/2)", "a [1/1] FAIL", "b [1/1] FAIL"} {
+		if !strings.Contains(out.String(), part) {
+			t.Fatal(out.String())
+		}
+	}
+}

@@ -19,7 +19,7 @@ var sha = regexp.MustCompile(`^[0-9a-f]{40}$`)
 var validName = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$`)
 
 func names(s skills) []string { return slices.Sorted(maps.Keys(s)) }
-func (s skills) check() error {
+func (s skills) check(c config) error {
 	for n, x := range s {
 		if !validName.MatchString(n) || !filepath.IsLocal(x.Path) || filepath.Clean(x.Path) != x.Path {
 			return fmt.Errorf("invalid skill or path: %q %q", n, x.Path)
@@ -28,10 +28,10 @@ func (s skills) check() error {
 			if !sha.MatchString(x.Commit) {
 				return fmt.Errorf("invalid commit: %s", n)
 			}
-		} else if x.Commit != "" || !filepath.IsAbs(expand(x.Source)) {
+		} else if x.Commit != "" || !(filepath.IsAbs(expand(x.Source)) || c.project != "" && strings.HasPrefix(x.Source, "./") && filepath.IsLocal(x.Source)) {
 			return fmt.Errorf("invalid source: %s", x.Source)
 		}
-		if err := checkAgents(x.Agents); err != nil {
+		if err := c.checkAgents(x.Agents); err != nil {
 			return err
 		}
 	}
@@ -39,7 +39,11 @@ func (s skills) check() error {
 }
 func (x skill) dir() string {
 	if x.Commit == "" {
-		return filepath.Join(expand(x.Source), x.Path)
+		p := expand(x.Source)
+		if strings.HasPrefix(x.Source, "./") {
+			p, _ = filepath.Abs(p)
+		}
+		return filepath.Join(p, x.Path)
 	}
 	return filepath.Join(expand("~/.local/share/skm/repos"), x.Source, x.Commit, x.Path)
 }
@@ -392,7 +396,8 @@ func cachedMatches(root skill, hints map[string]string) skills {
 	return out
 }
 
-func (s skills) discover(source, cmd string, only []string) (skills, error) {
+func (s skills) discover(j revision, cmd string, only []string) (skills, error) {
+	source := j.source
 	if !repo.MatchString(source) {
 		return scan(skill{Source: source, Path: "."}, only)
 	}
@@ -410,7 +415,10 @@ func (s skills) discover(source, cmd string, only []string) (skills, error) {
 			hints[n] = ""
 		}
 	}
-	ref := ""
+	ref, err := j.commit()
+	if err != nil {
+		return nil, err
+	}
 	if cmd == "update" {
 		head, e := remoteHead(source)
 		if e != nil {
@@ -452,6 +460,10 @@ func (c config) resolve(cmd string, args []string, s skills) error {
 			if !ok {
 				return fmt.Errorf("unknown skill: %s", n)
 			}
+			if x.Commit == "" {
+				fmt.Printf("%s\tskipped (%s)\n", n, x.Source)
+				continue
+			}
 			sources[revision{x.Source, ""}] = true
 			only = append(only, n)
 		}
@@ -469,20 +481,16 @@ func (c config) resolve(cmd string, args []string, s skills) error {
 			if strings.HasPrefix(a, "-") {
 				return errors.New(help)
 			}
-			if strings.HasPrefix(a, "https://github.com/") {
-				a = strings.TrimSuffix(strings.TrimPrefix(a, "https://github.com/"), ".git")
-				if !repo.MatchString(a) {
-					return errors.New("expected GitHub owner/repo")
+			source, e := c.parseSource(a)
+			if e != nil {
+				return e
+			}
+			for prev := range sources {
+				if prev.source == source.source && prev.ref != source.ref {
+					return fmt.Errorf("multiple revisions for %s: add separately", source.source)
 				}
 			}
-			if !repo.MatchString(a) {
-				p, e := local(a)
-				if e != nil {
-					return e
-				}
-				a = p
-			}
-			sources[revision{a, ""}] = true
+			sources[source] = true
 		}
 		if len(sources) == 0 {
 			return errors.New(help)
@@ -491,7 +499,7 @@ func (c config) resolve(cmd string, args []string, s skills) error {
 	var mu sync.Mutex
 	found := skills{}
 	err := parallel(sources, func(j revision) error {
-		items, e := s.discover(j.source, cmd, only)
+		items, e := s.discover(j, cmd, only)
 		if e != nil {
 			return e
 		}

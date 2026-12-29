@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 	"unicode/utf8"
 
 	"go.yaml.in/yaml/v3"
@@ -156,6 +157,9 @@ func (c config) validate(args []string, s skills) error {
 	if ai && len(c.AI) == 0 {
 		return errors.New("configure aiCommand first")
 	}
+	if ai {
+		fmt.Fprintf(os.Stderr, "AI: scanning %d skill(s)\n", len(items))
+	}
 	type result struct {
 		name    string
 		files   []reviewFile
@@ -186,9 +190,12 @@ func (c config) validate(args []string, s skills) error {
 				continue
 			}
 			r.batches = splitReview(r.files)
-			jobs = append(jobs, r.batches...)
+			for j, b := range r.batches {
+				b.label = fmt.Sprintf("%s [%d/%d]", r.name, j+1, len(r.batches))
+				jobs = append(jobs, b)
+			}
 		}
-		runChecks(len(jobs), func(i int) { jobs[i].run(c.AI) })
+		runReviews(os.Stderr, jobs, c.AI, 15*time.Second)
 	}
 	var failures []error
 	for i, r := range results {
@@ -206,7 +213,7 @@ func (c config) validate(args []string, s skills) error {
 			}
 		}
 		for j, b := range r.batches {
-			fmt.Printf("AI %s [%d/%d]\n%s\n", r.name, j+1, len(r.batches), b.report)
+			fmt.Printf("AI %s\n%s\n", b.label, b.report)
 			if b.err != nil {
 				failures = append(failures, fmt.Errorf("%s [%d/%d]: %w", r.name, j+1, len(r.batches), b.err))
 			}
@@ -218,9 +225,13 @@ func (c config) validate(args []string, s skills) error {
 // Local inspection and model calls run in separate phases. A single pool
 // across skills and chunks keeps the number of child processes bounded.
 func runChecks(count int, work func(int)) {
+	runWorkers(3, count, work)
+}
+
+func runWorkers(limit, count int, work func(int)) {
 	jobs := make(chan int)
 	var wg sync.WaitGroup
-	for range min(3, count) {
+	for range min(limit, count) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -236,7 +247,60 @@ func runChecks(count int, work func(int)) {
 	wg.Wait()
 }
 
+func runReviews(w io.Writer, jobs []*reviewBatch, command []string, interval time.Duration) {
+	if len(jobs) == 0 {
+		return
+	}
+	type event struct {
+		batch *reviewBatch
+		done  bool
+	}
+	events := make(chan event)
+	go func() {
+		runChecks(len(jobs), func(i int) {
+			b := jobs[i]
+			events <- event{b, false}
+			b.run(command)
+			events <- event{b, true}
+		})
+		close(events)
+	}()
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	active := map[*reviewBatch]time.Time{}
+	done := 0
+	fmt.Fprintf(w, "AI 0%% (0/%d)\n", len(jobs))
+	for {
+		select {
+		case e, ok := <-events:
+			if !ok {
+				return
+			}
+			if !e.done {
+				active[e.batch] = time.Now()
+				continue
+			}
+			delete(active, e.batch)
+			done++
+			status := "PASS"
+			if e.batch.err != nil {
+				status = "FAIL"
+			}
+			fmt.Fprintf(w, "AI %d%% (%d/%d) %s %s\n", 100*done/len(jobs), done, len(jobs), e.batch.label, status)
+		case <-ticker.C:
+			var running []string
+			for b, start := range active {
+				running = append(running, fmt.Sprintf("%s %s", b.label, time.Since(start).Round(time.Second)))
+			}
+			if len(running) > 0 {
+				fmt.Fprintf(w, "AI %d%% (%d/%d) running: %s\n", 100*done/len(jobs), done, len(jobs), strings.Join(running, ", "))
+			}
+		}
+	}
+}
+
 type reviewBatch struct {
+	label  string
 	files  []reviewFile
 	report string
 	err    error

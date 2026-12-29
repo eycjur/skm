@@ -16,7 +16,7 @@ samples = defaultdict(list)
 
 def run(case, *args):
     start = time.perf_counter_ns()
-    out = subprocess.check_output([binary.resolve(), *args], env=env)
+    out = subprocess.check_output([binary.resolve(), "-g", *args], env=env)
     elapsed = (time.perf_counter_ns() - start) / 1e6
     if case:
         samples[case].append(elapsed)

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,16 +13,18 @@ import (
 )
 
 const help = `skm — agent skill manager
-  skm add SOURCE... [-s NAME]...   GitHub owner/repo or local directory
+  skm [-g|--global] COMMAND         default scope: current directory
+  skm add SOURCE... [-s NAME]...   owner/repo[@TAG|@SHA] or local directory
   skm remove|delete NAME...
   skm list
-  skm update [NAME...]
+  skm update [--dry-run] [NAME...]
   skm validate [--ai] [NAME|PATH...]
   skm install                       restore locked commits and agents
   skm sync                          also reconcile configured agents
-Config: ~/.config/skm/config.json   Lock: ~/.skm-lock.json (lockFile)`
+Config: ~/.config/skm/config.json   Global lock: ~/.skm-lock.json (lockFile)`
 
 type config struct {
+	project  string
 	LockFile string   `json:"lockFile"`
 	Agents   []string `json:"agents"`
 	AI       []string `json:"aiCommand"`
@@ -111,11 +114,27 @@ func main() {
 	}
 }
 func run(argv []string) error {
+	global, dry := false, false
+	var positional []string
+	for _, a := range argv {
+		switch a {
+		case "-g", "--global":
+			global = true
+		case "--dry-run":
+			dry = true
+		default:
+			positional = append(positional, a)
+		}
+	}
+	argv = positional
 	if len(argv) == 0 || argv[0] == "help" || argv[0] == "--help" {
 		fmt.Println(help)
 		return nil
 	}
 	cmd, args := argv[0], argv[1:]
+	if dry && cmd != "update" {
+		return errors.New("--dry-run requires update")
+	}
 	if !filepath.IsAbs(os.Getenv("HOME")) {
 		return errors.New("HOME must be absolute")
 	}
@@ -123,27 +142,50 @@ func run(argv []string) error {
 	if err := read(expand("~/.config/skm/config.json"), &c); err != nil && !os.IsNotExist(err) {
 		return err
 	}
-	c.LockFile = expand(c.LockFile)
+	data := expand("~/.local/share/skm")
+	state := filepath.Join(data, "links.json")
+	if global {
+		c.LockFile = expand(c.LockFile)
+	} else {
+		cwd, e := os.Getwd()
+		if e != nil {
+			return e
+		}
+		c.project, e = filepath.EvalSymlinks(cwd)
+		if e != nil {
+			return e
+		}
+		projectLock := filepath.Join(c.project, ".skm-lock.json")
+		if projectLock == expand(c.LockFile) || c.project == os.Getenv("HOME") {
+			return errors.New("project overlaps global scope: use -g or change directory")
+		}
+		if info, err := os.Lstat(projectLock); err == nil && info.Mode()&os.ModeSymlink != 0 {
+			return errors.New("project lockfile cannot be a symlink")
+		}
+		c.LockFile = projectLock
+		state = filepath.Join(data, "projects", fmt.Sprintf("%x.json", sha256.Sum256([]byte(c.project))))
+	}
 	if !filepath.IsAbs(c.LockFile) {
 		return errors.New("lockFile must start with ~/ or /")
 	}
-	if err := checkAgents(c.Agents); err != nil {
+	if err := c.checkAgents(c.Agents); err != nil {
 		return err
 	}
-	data := expand("~/.local/share/skm")
-	if err := os.MkdirAll(data, 0755); err != nil {
-		return err
-	}
-	guard, err := os.OpenFile(filepath.Join(data, "mutex"), os.O_CREATE|os.O_RDWR, 0600)
-	if err != nil {
-		return err
-	}
-	defer guard.Close()
-	if err = syscall.Flock(int(guard.Fd()), syscall.LOCK_EX); err != nil {
-		return err
+	if !dry && cmd != "list" && cmd != "validate" {
+		if err := os.MkdirAll(data, 0755); err != nil {
+			return err
+		}
+		guard, err := os.OpenFile(filepath.Join(data, "mutex"), os.O_CREATE|os.O_RDWR, 0600)
+		if err != nil {
+			return err
+		}
+		defer guard.Close()
+		if err = syscall.Flock(int(guard.Fd()), syscall.LOCK_EX); err != nil {
+			return err
+		}
 	}
 	l := lock{}
-	err = read(c.LockFile, &l)
+	err := read(c.LockFile, &l)
 	if os.IsNotExist(err) && (cmd == "add" || cmd == "validate" || cmd == "list") {
 		l = lock{1, skills{}}
 	} else if err != nil {
@@ -153,22 +195,27 @@ func run(argv []string) error {
 		return errors.New("invalid .skm-lock.json")
 	}
 	s := l.Skills
-	if err = s.check(); err != nil {
+	if err = s.check(c); err != nil {
 		return err
 	}
+
 	switch cmd {
 	case "list":
 		if len(args) != 0 {
 			return errors.New(help)
 		}
+		reports := assess(s)
 		for _, n := range names(s) {
 			x := s[n]
-			fmt.Printf("%s\t%s\t%s\t%s\n", n, x.Source, x.Commit, strings.Join(x.Agents, ","))
+			fmt.Printf("%s\t%s\t%s\t%s\t%s\n", n, x.Source, x.Commit, strings.Join(x.Agents, ","), reports[n])
 		}
 		return nil
 	case "validate":
 		return c.validate(args, s)
 	case "add", "update":
+		if dry {
+			return s.preview(args)
+		}
 		if err = c.resolve(cmd, args, s); err != nil {
 			return err
 		}
@@ -195,20 +242,32 @@ func run(argv []string) error {
 	default:
 		return errors.New(help)
 	}
-	if err = s.check(); err != nil {
+	if err = s.check(c); err != nil {
 		return err
 	}
-	if err = s.restore(); err != nil {
+	pending := skills{}
+	for n, x := range s {
+		if x.Commit != "" && c.needsInstall(n, x) {
+			pending[n] = x
+		}
+	}
+	restored := make(chan error, 1)
+	go func() { restored <- s.restore() }()
+	reports := assess(pending)
+	for _, n := range names(pending) {
+		fmt.Fprintf(os.Stderr, "%s\t%s\n", n, reports[n])
+	}
+	if err = <-restored; err != nil {
 		return err
 	}
 	if len(s) == 0 && (cmd == "install" || cmd == "sync") {
 		for _, a := range c.Agents {
-			if err = os.MkdirAll(agentDir(a), 0755); err != nil {
+			if err = os.MkdirAll(c.agentDir(a), 0755); err != nil {
 				return err
 			}
 		}
 	}
-	if err = s.link(filepath.Join(data, "links.json")); err != nil {
+	if err = s.link(c, state); err != nil {
 		return err
 	}
 	if cmd == "install" {

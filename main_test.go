@@ -12,6 +12,8 @@ import (
 func setup(t *testing.T) {
 	t.Helper()
 	t.Setenv("HOME", t.TempDir())
+	t.Chdir(t.TempDir())
+	mockChecks(t, "pass", "valid")
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 }
 func must(t *testing.T, e error) {
@@ -20,7 +22,7 @@ func must(t *testing.T, e error) {
 		t.Fatal(e)
 	}
 }
-func execute(t *testing.T, args ...string) { t.Helper(); must(t, run(args)) }
+func execute(t *testing.T, args ...string) { t.Helper(); must(t, run(append([]string{"-g"}, args...))) }
 func put(t *testing.T, p, b string) {
 	t.Helper()
 	p = expand(p)
@@ -48,7 +50,7 @@ func TestLocal(t *testing.T) {
 		t.Fatal(x)
 	}
 	for _, a := range []string{"agents", "claude", "codex"} {
-		target, e := os.Readlink(filepath.Join(agentDir(a), "one"))
+		target, e := os.Readlink(filepath.Join(config{}.agentDir(a), "one"))
 		must(t, e)
 		if target != expand("~/one") {
 			t.Fatal(target)
@@ -139,12 +141,12 @@ func TestGit(t *testing.T) {
 func TestValidation(t *testing.T) {
 	setup(t)
 	put(t, "~/one/SKILL.md", doc("../escape"))
-	if run([]string{"add", "~/one"}) == nil {
+	if run([]string{"-g", "add", "~/one"}) == nil {
 		t.Fatal("invalid name accepted")
 	}
 	put(t, "~/one/SKILL.md", doc("one"))
 	put(t, "~/.claude/skills/one", "manual")
-	if run([]string{"add", "~/one"}) == nil {
+	if run([]string{"-g", "add", "~/one"}) == nil {
 		t.Fatal("overwrote unmanaged path")
 	}
 	b, e := os.ReadFile(expand("~/.claude/skills/one"))
@@ -155,7 +157,7 @@ func TestValidation(t *testing.T) {
 	put(t, "~/.config/skm/config.json", `{"aiCommand":["sh","-c","grep -q Instructions && echo PASS"]}`)
 	execute(t, "validate", "--ai", "~/one")
 	put(t, "~/.config/skm/config.json", `{"aiCommand":["echo","FAIL"]}`)
-	if run([]string{"validate", "--ai", "~/one"}) == nil {
+	if run([]string{"-g", "validate", "--ai", "~/one"}) == nil {
 		t.Fatal("ignored AI rejection")
 	}
 }
@@ -180,7 +182,7 @@ func TestConfigComments(t *testing.T) {
 		t.Fatal(got)
 	}
 	put(t, "~/dotfiles/.skm-lock.json", `{"version":1,/* invalid */"skills":{}}`)
-	if run([]string{"list"}) == nil {
+	if run([]string{"-g", "list"}) == nil {
 		t.Fatal("accepted comment in lock")
 	}
 	for _, bad := range []string{`{} /* open`, `{"agents":["claude"],}`, `{"x":1/**/2}`} {
@@ -343,7 +345,7 @@ func TestAIReviewBoundary(t *testing.T) {
 	must(t, os.Remove(request))
 	must(t, os.Mkdir(expand("~/two"), 0755))
 	must(t, os.Symlink(expand("~/one/SKILL.md"), expand("~/two/SKILL.md")))
-	if run([]string{"validate", "--ai", "~/two"}) == nil {
+	if run([]string{"-g", "validate", "--ai", "~/two"}) == nil {
 		t.Fatal("followed linked SKILL.md")
 	}
 	if _, err := os.Stat(request); !os.IsNotExist(err) {
@@ -352,14 +354,14 @@ func TestAIReviewBoundary(t *testing.T) {
 	must(t, os.Remove(expand("~/two/SKILL.md")))
 	put(t, "~/two/real", doc("two"))
 	must(t, os.Symlink("real", expand("~/two/SKILL.md")))
-	if run([]string{"validate", "--ai", "~/two"}) == nil {
+	if run([]string{"-g", "validate", "--ai", "~/two"}) == nil {
 		t.Fatal("followed internal SKILL.md link")
 	}
 	if _, err := os.Stat(request); !os.IsNotExist(err) {
 		t.Fatal("sent internally linked file")
 	}
 	put(t, "~/.config/skm/config.json", `{"aiCommand":["echo","PASS with caveats"]}`)
-	if run([]string{"validate", "--ai", "~/one"}) == nil {
+	if run([]string{"-g", "validate", "--ai", "~/one"}) == nil {
 		t.Fatal("accepted malformed verdict")
 	}
 }
@@ -373,7 +375,7 @@ func TestReviewTree(t *testing.T) {
 	put(t, "~/one/icon.png", "binary\x00payload")
 	put(t, "~/.config/skm/config.json", `{"aiCommand":["sh","-c","cat > $HOME/request && echo PASS"]}`)
 	execute(t, "validate", "~/one")
-	err := run([]string{"validate", "--ai", "~/one"})
+	err := run([]string{"-g", "validate", "--ai", "~/one"})
 	if err == nil || !strings.Contains(err.Error(), "icon.png") {
 		t.Fatal("binary not reported", err)
 	}
@@ -390,12 +392,12 @@ func TestReviewTree(t *testing.T) {
 	}
 	must(t, os.Remove(request))
 	put(t, "~/one/.env.local", "sensitive")
-	if run([]string{"validate", "--ai", "~/one"}) == nil {
+	if run([]string{"-g", "validate", "--ai", "~/one"}) == nil {
 		t.Fatal("allowed environment file")
 	}
 	must(t, os.Remove(expand("~/one/.env.local")))
 	must(t, os.Symlink(expand("~/one/scripts"), expand("~/one/link")))
-	if run([]string{"validate", "--ai", "~/one"}) == nil {
+	if run([]string{"-g", "validate", "--ai", "~/one"}) == nil {
 		t.Fatal("followed nested symlink")
 	}
 	if _, err = os.Stat(request); !os.IsNotExist(err) {
@@ -423,7 +425,7 @@ func TestReviewChunks(t *testing.T) {
 	put(t, "~/one/notes.md", text)
 	put(t, "~/two/SKILL.md", doc("two"))
 	put(t, "~/.config/skm/config.json", `{"aiCommand":["sh","-c","if grep -q last; then echo FAIL; else echo PASS; fi"]}`)
-	err := run([]string{"validate", "--ai", "~/one", "~/two"})
+	err := run([]string{"-g", "validate", "--ai", "~/one", "~/two"})
 	if err == nil || !strings.Contains(err.Error(), "one [") {
 		t.Fatal("lost failure in final chunk", err)
 	}
