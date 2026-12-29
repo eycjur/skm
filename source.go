@@ -53,7 +53,33 @@ func git(dir string, args ...string) (string, error) {
 	}
 	return strings.TrimSpace(string(b)), nil
 }
-func fetch(source, ref string) (skill, error) {
+
+// mergeCheckout adds missing paths without following symlinks in either tree.
+// Both trees are from the same immutable commit.
+func mergeCheckout(src, dst string) error {
+	info, err := os.Lstat(dst)
+	if os.IsNotExist(err) {
+		return os.Rename(src, dst)
+	}
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		return nil
+	}
+	entries, err := os.ReadDir(src)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if err := mergeCheckout(filepath.Join(src, entry.Name()), filepath.Join(dst, entry.Name())); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func fetch(source, ref string, paths []string) (skill, error) {
 	x := skill{Source: source, Commit: ref, Path: "."}
 	if !repo.MatchString(source) {
 		return x, nil
@@ -72,9 +98,25 @@ func fetch(source, ref string) (skill, error) {
 			x.Commit = ref
 		}
 	}
+	if slices.Contains(paths, ".") {
+		paths = nil
+	}
 	if ref != "" {
 		if info, e := os.Stat(x.dir()); e == nil && info.IsDir() {
-			return x, nil
+			if _, e := os.Stat(x.dir() + ".partial"); os.IsNotExist(e) {
+				return x, nil
+			} else if e != nil {
+				return x, e
+			}
+			if len(paths) > 0 {
+				paths = slices.DeleteFunc(paths, func(p string) bool {
+					_, e := os.Stat(filepath.Join(x.dir(), p, "SKILL.md"))
+					return e == nil
+				})
+				if len(paths) == 0 {
+					return x, nil
+				}
+			}
 		}
 	} else {
 		ref = "HEAD"
@@ -91,7 +133,16 @@ func fetch(source, ref string) (skill, error) {
 	if _, err = git(tmp, "init", "-q"); err != nil {
 		return x, err
 	}
-	if _, err = git(tmp, "fetch", "-q", "--depth=1", "--no-tags", remote, ref); err != nil {
+	args := []string{"fetch", "-q", "--depth=1", "--no-tags"}
+	if len(paths) > 0 {
+		// A named promisor remote lets Git batch the selected blobs during checkout.
+		if _, err = git(tmp, "remote", "add", "origin", remote); err != nil {
+			return x, err
+		}
+		args = append(args, "--filter=blob:none")
+		remote = "origin"
+	}
+	if _, err = git(tmp, append(args, remote, ref)...); err != nil {
 		return x, err
 	}
 	id, err := git(tmp, "rev-parse", "FETCH_HEAD")
@@ -102,8 +153,17 @@ func fetch(source, ref string) (skill, error) {
 		return x, errors.New("commit mismatch")
 	}
 	x.Commit = id
-	if _, err = os.Stat(x.dir()); err == nil {
-		return x, nil
+	if len(paths) > 0 {
+		args := []string{"sparse-checkout", "set", "--no-cone", "--"}
+		for _, p := range paths {
+			if strings.ContainsAny(p, "\r\n") {
+				return x, fmt.Errorf("invalid sparse path: %q", p)
+			}
+			args = append(args, "/"+regexp.QuoteMeta(p)+"/")
+		}
+		if _, err = git(tmp, args...); err != nil {
+			return x, err
+		}
 	}
 	if _, err = git(tmp, "checkout", "-q", "--detach", id); err != nil {
 		return x, err
@@ -111,12 +171,28 @@ func fetch(source, ref string) (skill, error) {
 	if err = os.RemoveAll(filepath.Join(tmp, ".git")); err != nil {
 		return x, err
 	}
-	return x, os.Rename(tmp, x.dir())
+	marker := x.dir() + ".partial"
+	for _, p := range paths {
+		if _, err = os.Stat(filepath.Join(tmp, p, "SKILL.md")); err != nil {
+			return x, err
+		}
+	}
+	// Keep the marker outside the checkout until a full tree is available.
+	if err = os.WriteFile(marker, nil, 0600); err != nil {
+		return x, err
+	}
+	if err = mergeCheckout(tmp, x.dir()); err != nil {
+		return x, err
+	}
+	if len(paths) == 0 {
+		err = os.Remove(marker)
+	}
+	return x, err
 }
 
 type revision struct{ source, ref string }
 
-func parallel(jobs map[revision]bool, work func(revision) error) error {
+func parallel[T any](jobs map[revision]T, work func(revision) error) error {
 	var wg sync.WaitGroup
 	slots := make(chan struct{}, 6)
 	failures := make(chan error, len(jobs))
@@ -140,13 +216,17 @@ func parallel(jobs map[revision]bool, work func(revision) error) error {
 	return errors.Join(errs...)
 }
 func (s skills) restore() error {
-	jobs := map[revision]bool{}
+	paths := map[revision][]string{}
 	for _, x := range s {
 		if x.Commit != "" {
-			jobs[revision{x.Source, x.Commit}] = true
+			j := revision{x.Source, x.Commit}
+			paths[j] = append(paths[j], x.Path)
 		}
 	}
-	if err := parallel(jobs, func(j revision) error { _, e := fetch(j.source, j.ref); return e }); err != nil {
+	if err := parallel(paths, func(j revision) error {
+		_, e := fetch(j.source, j.ref, paths[j])
+		return e
+	}); err != nil {
 		return err
 	}
 	for n, x := range s {
@@ -261,7 +341,7 @@ func (c config) resolve(cmd string, args []string, s skills) error {
 	var mu sync.Mutex
 	found := skills{}
 	err := parallel(sources, func(j revision) error {
-		x, e := fetch(j.source, "")
+		x, e := fetch(j.source, "", nil)
 		if e != nil {
 			return e
 		}

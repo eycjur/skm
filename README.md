@@ -4,7 +4,7 @@ GitHub とローカルの Agent Skills を管理する CLI です。スキルご
 
 ## インストール・更新
 
-macOS / Linux（arm64・amd64）対応。GitHub からの取得には Git が必要です。
+macOS / Linux（arm64・amd64）対応。GitHub からの取得には `git sparse-checkout set --no-cone` が使える Git が必要です。
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/eycjur/skm/main/install.sh | sh
@@ -48,6 +48,8 @@ skm validate frontend-design
 - 設定では `//` と `/* … */` が使えます。末尾のカンマと lock 内のコメントは使えません。
 - 設定、lock、ローカルスキルを Git で共有し、各端末のセットアップで `skm install` を実行します。ホーム配下のパスは `~/` 形式で保存されます。
 
+lock からの復元では、指定コミットの対象ディレクトリだけを取得します。親コミットやタグは取得せず、展開後に `.git` を削除します。ディレクトリ外の共通ファイルは含まれません。直下がスキルの場合や、`add`・`update` でスキルを探索する場合はリポジトリ全体を展開します。
+
 端末ごとのリンク情報と取得済みコミットは `~/.local/share/skm/` に残ります。管理対象の lock は端末ごとに1つです。切り替えると、以前の lock にしかない管理リンクは解除されます。
 
 ### npx skills から移行する
@@ -68,18 +70,20 @@ AI にも確認させる場合は、設定に `"aiCommand": ["ollama", "run", "q
 
 ## 実測値
 
-v0.1.1 · Linux arm64 · Git 2.53.0 · [dotfiles](https://github.com/eycjur/dotfiles/tree/118b2e392cd5746157cdf5ae6a9776ae3d6f62da) の24件（GitHub 12リポジトリの18件とローカル6件）を3か所に配置。
+v0.1.2 · Linux arm64 · Git 2.53.0 · [dotfiles](https://github.com/eycjur/dotfiles/tree/118b2e392cd5746157cdf5ae6a9776ae3d6f62da) の24件（GitHub 12リポジトリの18件とローカル6件）を3か所に配置。
 
 | 操作 | 回数 | 中央値 | 最小–最大 |
 | --- | ---: | ---: | ---: |
-| 初回の `install`（72リンク作成） | 5 | 13.48 秒 | 12.56–13.76 秒 |
-| 変更なしの `install` | 30 | 1.48 ms | 1.35–1.83 ms |
-| `sync` で Cursor を追加（24リンク作成） | 30 | 1.84 ms | 1.74–2.11 ms |
-| ローカル6件の `add`（18リンク作成） | 30 | 1.06 ms | 0.91–1.47 ms |
+| 初回の `install`（72リンク作成） | 5 | 4.80 秒 | 4.25–5.00 秒 |
+| 変更なしの `install` | 30 | 1.66 ms | 1.42–4.77 ms |
+| `sync` で Cursor を追加（24リンク作成） | 30 | 2.07 ms | 1.77–4.50 ms |
+| ローカル6件の `add`（18リンク作成） | 30 | 0.90 ms | 0.83–1.60 ms |
 
 CLI の起動から終了までを計測し、各回のリンク数と参照先を確認しました。初回は skm のキャッシュが空の状態で、GitHub との通信時間を含みます。回線や端末によって結果は変わります。旧 lock の変換時間は含みません。
 
-[測定記録](bench/v0.1.1.csv) · [再現用スクリプト](bench/measure.py)（`python3 bench/measure.py "$(command -v skm)" ~/dotfiles`）
+[v0.1.1](bench/v0.1.1.csv) の初回中央値は13.48秒で、今回の測定では約64%短縮しました。
+
+[測定記録](bench/v0.1.2.csv) · [再現用スクリプト](bench/measure.py)（`python3 bench/measure.py "$(command -v skm)" ~/dotfiles`）
 
 ## 開発・ライセンス
 

@@ -186,3 +186,59 @@ func TestConfigComments(t *testing.T) {
 		}
 	}
 }
+
+func TestSparseInstall(t *testing.T) {
+	setup(t)
+	dir := expand("~/repo")
+	put(t, "~/.gitconfig", "[url \"file://"+dir+"\"]\n insteadOf = https://github.com/test/repo.git\n")
+	for p, n := range map[string]string{"skills/a[1]": "a", "skills/a1": "unused", "skills/b": "b", "other/c": "c", ".": "root"} {
+		put(t, filepath.Join(dir, p, "SKILL.md"), doc(n))
+	}
+	put(t, dir+"/skills/a[1]/scripts/run", "script")
+	put(t, dir+"/README.md", "unrelated")
+	g := func(args ...string) string { out, e := git(dir, args...); must(t, e); return out }
+	g("init", "-q")
+	g("config", "uploadpack.allowFilter", "true")
+	g("add", ".")
+	g("-c", "user.name=test", "-c", "user.email=test@example.org", "commit", "-qm", "fixture")
+	root := skill{Source: "test/repo", Commit: g("rev-parse", "HEAD"), Agents: []string{"agents"}}
+	s := skills{}
+	add := func(n, p string) {
+		x := root
+		x.Path = p
+		s[n] = x
+		must(t, write(expand("~/.skm-lock.json"), lock{1, s}))
+	}
+	add("a", "skills/a[1]")
+	add("b", "skills/b")
+	execute(t, "install")
+	absent := func(paths ...string) {
+		for _, p := range paths {
+			if _, err := os.Lstat(filepath.Join(root.dir(), p)); !os.IsNotExist(err) {
+				t.Fatalf("unexpected %s: %v", p, err)
+			}
+		}
+	}
+	absent(".git", "README.md", "SKILL.md", "skills/a1", "other")
+	before, e := os.Stat(filepath.Join(s["a"].dir(), "scripts/run"))
+	must(t, e)
+	add("c", "other/c")
+	execute(t, "install")
+	after, e := os.Stat(filepath.Join(s["a"].dir(), "scripts/run"))
+	must(t, e)
+	if !os.SameFile(before, after) {
+		t.Fatal("cached script replaced")
+	}
+	absent(".git", "README.md", "skills/a1")
+	must(t, os.Rename(dir, dir+"-offline"))
+	execute(t, "install")
+	must(t, os.Rename(dir+"-offline", dir))
+	execute(t, "add", "test/repo", "-s", "unused")
+	must(t, os.RemoveAll(root.dir()))
+	add("root", ".")
+	execute(t, "install")
+	absent(".git")
+	if _, e = os.Stat(filepath.Join(root.dir(), "README.md")); e != nil {
+		t.Fatal(e)
+	}
+}
