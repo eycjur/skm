@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -27,21 +28,48 @@ func TestReviewReport(t *testing.T) {
 	var out strings.Builder
 	a := &reviewBatch{verdict: "WARN", report: "WARN|cleanup|a.md|check scope"}
 	b := &reviewBatch{verdict: "WARN", report: "WARN|cleanup|b.md|same risk"}
-	_, err := reportSkill(&out, "demo", nil, []*reviewBatch{a, b})
-	must(t, err)
-	if out.String() != "WARN demo\n  WARN check scope (a.md, b.md)\n" {
+	c := &reviewBatch{verdict: "FAIL", report: "WARN|extra|f.md|secondary\nFAIL|cleanup|c.py|deletes originals"}
+	reports := []skillReport{
+		summarizeSkill("safe", []*reviewBatch{{verdict: "PASS", report: "unnecessary details"}}),
+		summarizeSkill("demo", []*reviewBatch{a, b}),
+		summarizeSkill("bad", []*reviewBatch{a, b, c}),
+		summarizeSkill("broken", []*reviewBatch{{err: errors.New("offline")}}),
+	}
+	if printReports(&out, reports) == nil {
+		t.Fatal("expected failure")
+	}
+	want := `4 skills  FAIL 1  ERROR 1  WARN 1  PASS 1
+FAIL bad (2)
+  deletes originals (c.py, a.md +1)
+  WARN secondary (f.md)
+ERROR broken (1)
+  [1/1] offline
+WARN demo (1)
+  check scope (a.md, b.md)
+`
+	if out.String() != want {
 		t.Fatal(out.String())
 	}
-	out.Reset()
-	c := &reviewBatch{verdict: "FAIL", report: "FAIL|cleanup|c.py|deletes originals"}
-	if _, err := reportSkill(&out, "demo", nil, []*reviewBatch{a, b, c}); err == nil || out.String() != "FAIL demo\n  FAIL deletes originals (c.py, a.md +1)\n" {
-		t.Fatal(out.String())
-	}
-	out.Reset()
-	status, err := reportSkill(&out, "demo", nil, []*reviewBatch{{verdict: "PASS", report: "unnecessary details"}})
-	must(t, err)
-	if status != "PASS" || out.Len() != 0 {
-		t.Fatal(out.String())
+}
+
+func TestFindingOnlyResponse(t *testing.T) {
+	for _, tc := range []struct{ body, want string }{
+		{"WARN|package:secrets|check.md|review files", "WARN"},
+		{"WARN|a|a.md|review\nFAIL|b|b.md|stop", "FAIL"},
+		{"WARN|a||no path", ""},
+		{"WARN|a|a.md|review\ninvalid", ""},
+	} {
+		b := &reviewBatch{}
+		b.run([]string{"sh", "-c", `cat >/dev/null; echo "$1"`, "sh", tc.body})
+		if tc.want == "" {
+			if b.err == nil {
+				t.Fatal(tc.body)
+			}
+			continue
+		}
+		if b.err != nil || b.verdict != tc.want || b.report != tc.body {
+			t.Fatal(tc, b)
+		}
 	}
 }
 

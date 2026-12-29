@@ -38,17 +38,39 @@ type finding struct {
 	paths          []string
 }
 
-// Keep the strongest verdict for each cause, in input order.
-func reportSkill(w io.Writer, name string, files []reviewFile, batches []*reviewBatch) (string, error) {
-	var failures []error
-	var findings []*finding
+type skillReport struct {
+	name, status string
+	issues       []*finding
+}
+
+var reviewLevels = []string{"FAIL", "ERROR", "WARN", "PASS"}
+
+func findingFields(line string) []string {
+	parts := strings.SplitN(strings.TrimSpace(line), "|", 4)
+	if len(parts) != 4 || (parts[0] != "FAIL" && parts[0] != "WARN") {
+		return nil
+	}
+	for i, p := range parts {
+		parts[i] = strings.TrimSpace(p)
+		if parts[i] == "" {
+			return nil
+		}
+	}
+	return parts
+}
+
+func summarizeSkill(name string, batches []*reviewBatch) skillReport {
+	r := skillReport{name: name, status: "PASS"}
 	byID := map[string]*finding{}
-	status := "PASS"
 	for i, b := range batches {
 		if b.err != nil {
-			failures = append(failures, fmt.Errorf("%s [%d/%d]: %w", name, i+1, len(batches), b.err))
+			message := fmt.Sprintf("[%d/%d] %v", i+1, len(batches), b.err)
 			if b.report != "" {
-				fmt.Fprintf(w, "%s %s [%d/%d] %s\n", statusLabel(w, "ERROR"), name, i+1, len(batches), b.report)
+				message += " " + b.report
+			}
+			r.issues = append(r.issues, &finding{level: "ERROR", message: message})
+			if r.status != "FAIL" {
+				r.status = "ERROR"
 			}
 			continue
 		}
@@ -58,10 +80,10 @@ func reportSkill(w io.Writer, name string, files []reviewFile, batches []*review
 			if line == "" {
 				continue
 			}
-			parts := strings.SplitN(line, "|", 4)
+			parts := findingFields(line)
 			severity, id, path, message := level, line, "", line
-			if len(parts) == 4 && (parts[0] == "FAIL" || parts[0] == "WARN") && strings.TrimSpace(parts[1]) != "" {
-				severity, id, path, message = parts[0], strings.TrimSpace(parts[1]), strings.TrimSpace(parts[2]), strings.TrimSpace(parts[3])
+			if parts != nil {
+				severity, id, path, message = parts[0], parts[1], parts[2], parts[3]
 				if severity == "FAIL" || level == "PASS" {
 					level = severity
 				}
@@ -72,7 +94,7 @@ func reportSkill(w io.Writer, name string, files []reviewFile, batches []*review
 			if f == nil {
 				f = &finding{level: severity, message: message}
 				byID[id] = f
-				findings = append(findings, f)
+				r.issues = append(r.issues, f)
 			} else if severity == "FAIL" && f.level != "FAIL" {
 				f.level, f.message = severity, message
 				if path != "" {
@@ -83,38 +105,51 @@ func reportSkill(w io.Writer, name string, files []reviewFile, batches []*review
 				f.paths = append(f.paths, path)
 			}
 		}
-		if level == "FAIL" {
-			if status != "FAIL" {
-				failures = append(failures, fmt.Errorf("%s [%d/%d]: AI review did not pass", name, i+1, len(batches)))
-			}
-			status = "FAIL"
-		} else if level == "WARN" && status == "PASS" {
-			status = "WARN"
+		if level == "FAIL" || level == "WARN" && r.status == "PASS" {
+			r.status = level
 		}
 	}
-	var binaries []string
-	for _, f := range files {
-		if f.Binary {
-			binaries = append(binaries, fmt.Sprintf("%q", f.Path))
+	return r
+}
+
+func printReports(w io.Writer, reports []skillReport) error {
+	counts := map[string]int{}
+	for _, r := range reports {
+		counts[r.status]++
+	}
+	fmt.Fprintf(w, "%d skills", len(reports))
+	for _, level := range reviewLevels {
+		fmt.Fprintf(w, "  %s %d", statusLabel(w, level), counts[level])
+	}
+	fmt.Fprintln(w)
+	rank := func(level string) int { return slices.Index(reviewLevels, level) }
+	slices.SortStableFunc(reports, func(a, b skillReport) int { return rank(a.status) - rank(b.status) })
+	for _, r := range reports {
+		if r.status == "PASS" {
+			continue
 		}
-	}
-	if len(binaries) > 0 {
-		failures = append(failures, fmt.Errorf("%s: unreviewed binaries (%d) %s", name, len(binaries), shortPaths(binaries)))
-	}
-	if len(failures) > 0 && status != "FAIL" {
-		status = "ERROR"
-	}
-	if status != "PASS" {
-		fmt.Fprintf(w, "%s %s\n", statusLabel(w, status), name)
-	}
-	for _, f := range findings {
-		fmt.Fprintf(w, "  %s %s", statusLabel(w, f.level), f.message)
-		if len(f.paths) > 0 {
-			fmt.Fprintf(w, " (%s)", shortPaths(f.paths))
+		fmt.Fprintf(w, "%s %s", statusLabel(w, r.status), r.name)
+		if len(r.issues) > 0 {
+			fmt.Fprintf(w, " (%d)", len(r.issues))
 		}
 		fmt.Fprintln(w)
+		slices.SortStableFunc(r.issues, func(a, b *finding) int { return rank(a.level) - rank(b.level) })
+		for _, f := range r.issues {
+			fmt.Fprint(w, "  ")
+			if f.level != r.status {
+				fmt.Fprint(w, statusLabel(w, f.level), " ")
+			}
+			fmt.Fprint(w, f.message)
+			if len(f.paths) > 0 {
+				fmt.Fprintf(w, " (%s)", shortPaths(f.paths))
+			}
+			fmt.Fprintln(w)
+		}
 	}
-	return status, errors.Join(failures...)
+	if counts["FAIL"]+counts["ERROR"] > 0 {
+		return errors.New("AI review failed or incomplete")
+	}
+	return nil
 }
 
 func shortPaths(paths []string) string {

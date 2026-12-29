@@ -376,9 +376,7 @@ func TestReviewTree(t *testing.T) {
 	put(t, "~/.config/skm/config.json", `{"aiCommand":["sh","-c","cat > $HOME/request && echo PASS"]}`)
 	execute(t, "validate", "~/one")
 	err := run([]string{"-g", "validate", "--ai", "~/one"})
-	if err == nil || !strings.Contains(err.Error(), "icon.png") {
-		t.Fatal("binary not reported", err)
-	}
+	must(t, err)
 	request := expand("~/request")
 	data, err := os.ReadFile(request)
 	must(t, err)
@@ -387,7 +385,7 @@ func TestReviewTree(t *testing.T) {
 			t.Fatal("missing", want)
 		}
 	}
-	if strings.Contains(string(data), "excluded metadata") || strings.Contains(string(data), "binary") {
+	if strings.Contains(string(data), "excluded metadata") || strings.Contains(string(data), "binary") || strings.Contains(string(data), "icon.png") {
 		t.Fatal("sent excluded file")
 	}
 	must(t, os.Remove(request))
@@ -426,7 +424,7 @@ func TestReviewChunks(t *testing.T) {
 	put(t, "~/two/SKILL.md", doc("two"))
 	put(t, "~/.config/skm/config.json", `{"aiCommand":["sh","-c","if grep -q last; then echo FAIL; else echo PASS; fi"]}`)
 	err := run([]string{"-g", "validate", "--ai", "~/one", "~/two"})
-	if err == nil || !strings.Contains(err.Error(), "one [") {
+	if err == nil {
 		t.Fatal("lost failure in final chunk", err)
 	}
 }
