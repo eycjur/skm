@@ -24,6 +24,8 @@ skm validate frontend-design
 
 `add` には GitHub の `owner/repo`、リポジトリの HTTPS URL、ローカルディレクトリを指定できます。`-s` を省略すると配下の全スキルを追加します。ローカルの変更はリンク経由ですぐに反映されます。
 
+`add -s` は `skills/名前`、`plugins/名前`、`名前` の順に探します。`install` と `update` は lock のパスを優先し、配下の資料も取得します。部分取得ではディレクトリ外のファイルは含まれません。全件追加やリポジトリ直下のスキル、候補から特定できない場合は全体を展開します。Git 履歴は保存しません。
+
 ## サブコマンド
 
 | コマンド | 動作 |
@@ -37,9 +39,19 @@ skm validate frontend-design
 | `skm validate [--ai] [名前またはパス...]` | 指定したスキルを検証。省略時は全件 |
 | `skm help` / `skm --help` | ヘルプを表示 |
 
-## dotfiles で共有する
+## 設定方法
 
-既定の lock は `~/.skm-lock.json` です。dotfiles に置く場合は、**初回の追加前に** `~/.config/skm/config.json` を作成します。
+`~/.config/skm/config.json` に必要な項目だけ指定します。`//` と `/* … */` のコメントが使えます。末尾のカンマは使えません。
+
+| 項目 | 用途 | 既定値 |
+| --- | --- | --- |
+| `lockFile` | 共有する lock の保存先 | `~/.skm-lock.json` |
+| `agents` | スキルの配置先 | `["agents", "claude", "codex"]` |
+| `aiCommand` | `validate --ai` で起動するコマンドと引数 | 未設定 |
+
+### lockFile と agents
+
+dotfiles で共有する場合は、初回の追加前に設定します。
 
 ```jsonc
 {
@@ -49,21 +61,13 @@ skm validate frontend-design
 }
 ```
 
-- 既定の配置先は `~/.agents/skills`、`~/.claude/skills`、`~/.codex/skills` です。
-- 設定では `//` と `/* … */` が使えます。末尾のカンマと lock 内のコメントは使えません。
-- 設定、lock、ローカルスキルを Git で共有し、各端末のセットアップで `skm install` を実行します。ホーム配下のパスは `~/` 形式で保存されます。
+`agents` には `agents`、`claude`、`codex`、`cursor`、`grok` のほか、`~/` から始まるパスと絶対パスを指定できます。設定、lock、ローカルスキルを Git で共有し、別の端末で `skm install` を実行します。配置先を変更したら `skm sync` で反映します。
 
-`install` は lock のディレクトリだけを取得します。`update` はコミットに変更があるときだけ取得し、元のパスを優先します。`add -s 名前` は `skills/名前`、`plugins/名前`、`名前` の順に候補を探し、`SKILL.md` の名前を照合します。
+端末のリンク情報と取得済みファイルは `~/.local/share/skm/` に保存されます。lock を切り替えると、以前の lock だけにある管理リンクは解除されます。
 
-部分取得ではディレクトリ外の共通ファイルは含まれません。全件追加、リポジトリ直下のスキル、候補から特定できない場合は全体を展開します。親コミットやタグは取得せず、展開後に `.git` を削除します。
+### aiCommand
 
-端末ごとのリンク情報と取得済みコミットは `~/.local/share/skm/` に残ります。管理対象の lock は端末ごとに1つです。切り替えると、以前の lock にしかない管理リンクは解除されます。
-
-## 検証とセキュリティ
-
-`skm validate` はローカルで `SKILL.md` の名前・説明・本文を検査します。AI は使用しません。
-
-`skm validate --ai 名前` では、情報流出、破壊的操作、権限昇格、プロンプトインジェクションなども AI に確認させます。既定のモデルはありません。使用する CLI にログインし、次のどちらかの `aiCommand` を `~/.config/skm/config.json` に追加してください。
+`skm validate 名前` はローカルで `SKILL.md` の形式と配下のファイルが読み取れるかを確認します。AI による内容の検証には、使用する CLI にログインし、次のどちらかの `aiCommand` を設定に追加します。
 
 **[Codex CLI](https://developers.openai.com/codex/cli/reference/)**
 
@@ -92,9 +96,17 @@ skm validate frontend-design
 
 Claude Code の `--tools` 直後の空文字列は、組み込みツールを無効にするために必要です。ローカルの Ollama を使う場合は `"aiCommand": ["ollama", "run", "qwen3:8b"]` と指定します。
 
-- `--ai` は指定コマンドに **SKILL.md 全文** を渡します。ファイル自体がシンボリックリンクの場合は送信を拒否します。
-- コマンドは利用者の権限で動作し、skm は実行環境を隔離しません。送信先を確認し、ツール実行機能のない信頼できるモデルを使ってください。
-- AI の応答の先頭行が `PASS` の場合のみ成功します。安全性を保証するものではありません。付属スクリプトは別途確認してください。
+```sh
+skm validate --ai frontend-design
+skm validate --ai ~/dotfiles/skills/my-skill
+```
+
+**送信前に対象を確認してください。** 名前やパスを省略すると登録済みの全スキルが対象です。
+
+- `--ai` は `SKILL.md`、スクリプト、参照資料など、配下の UTF-8 テキストを相対パス付きで指定コマンドに渡します。隠しファイルも含みます。`.git` は除外します。
+- 内部のリンクや特殊ファイル、`.env`、`.env.*`（`.env.example` を除く）があるスキルは送信を中止します。バイナリは送信せず、未検証として非ゼロで終了します。
+- 検証は最大3並列です。大きな入力は約48 KiB ごとに分けて個別に判定します。全応答の先頭行が `PASS` の場合のみ成功します。
+- skm は外部コマンドを隔離しません。機密情報を含むファイル、送信先、実行権限を確認してください。AI の判定は安全性を保証しません。
 
 ## 実測値
 

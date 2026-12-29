@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+	"unicode/utf8"
 )
 
 func setup(t *testing.T) {
@@ -320,8 +322,105 @@ func TestAIReviewBoundary(t *testing.T) {
 	if _, err := os.Stat(request); !os.IsNotExist(err) {
 		t.Fatal("sent linked file to AI")
 	}
+	must(t, os.Remove(expand("~/two/SKILL.md")))
+	put(t, "~/two/real", doc("two"))
+	must(t, os.Symlink("real", expand("~/two/SKILL.md")))
+	if run([]string{"validate", "--ai", "~/two"}) == nil {
+		t.Fatal("followed internal SKILL.md link")
+	}
+	if _, err := os.Stat(request); !os.IsNotExist(err) {
+		t.Fatal("sent internally linked file")
+	}
 	put(t, "~/.config/skm/config.json", `{"aiCommand":["echo","PASS with caveats"]}`)
 	if run([]string{"validate", "--ai", "~/one"}) == nil {
 		t.Fatal("accepted malformed verdict")
+	}
+}
+
+func TestReviewTree(t *testing.T) {
+	setup(t)
+	put(t, "~/one/SKILL.md", doc("one"))
+	put(t, "~/one/references/nested/guide.md", "sample reference")
+	put(t, "~/one/scripts/run.sh", "sample script")
+	put(t, "~/one/.git/config", "excluded metadata")
+	put(t, "~/one/icon.png", "binary\x00payload")
+	put(t, "~/.config/skm/config.json", `{"aiCommand":["sh","-c","cat > $HOME/request && echo PASS"]}`)
+	execute(t, "validate", "~/one")
+	err := run([]string{"validate", "--ai", "~/one"})
+	if err == nil || !strings.Contains(err.Error(), "icon.png") {
+		t.Fatal("binary not reported", err)
+	}
+	request := expand("~/request")
+	data, err := os.ReadFile(request)
+	must(t, err)
+	for _, want := range []string{"references/nested/guide.md", "sample reference", "scripts/run.sh", "sample script"} {
+		if !strings.Contains(string(data), want) {
+			t.Fatal("missing", want)
+		}
+	}
+	if strings.Contains(string(data), "excluded metadata") || strings.Contains(string(data), "binary") {
+		t.Fatal("sent excluded file")
+	}
+	must(t, os.Remove(request))
+	put(t, "~/one/.env.local", "sensitive")
+	if run([]string{"validate", "--ai", "~/one"}) == nil {
+		t.Fatal("allowed environment file")
+	}
+	must(t, os.Remove(expand("~/one/.env.local")))
+	must(t, os.Symlink(expand("~/one/scripts"), expand("~/one/link")))
+	if run([]string{"validate", "--ai", "~/one"}) == nil {
+		t.Fatal("followed nested symlink")
+	}
+	if _, err = os.Stat(request); !os.IsNotExist(err) {
+		t.Fatal("sent blocked skill")
+	}
+}
+
+func TestReviewChunks(t *testing.T) {
+	setup(t)
+	text := "x" + strings.Repeat("あ", batchBytes) + "last"
+	batches := splitReview([]reviewFile{{Path: "notes.md", Text: text}})
+	var joined strings.Builder
+	for _, batch := range batches {
+		for _, file := range batch.files {
+			if file.Path != "notes.md" || !utf8.ValidString(file.Text) || len(file.Text) > batchBytes {
+				t.Fatal("invalid chunk")
+			}
+			joined.WriteString(file.Text)
+		}
+	}
+	if joined.String() != text {
+		t.Fatal("lost content")
+	}
+	put(t, "~/one/SKILL.md", doc("one"))
+	put(t, "~/one/notes.md", text)
+	put(t, "~/two/SKILL.md", doc("two"))
+	put(t, "~/.config/skm/config.json", `{"aiCommand":["sh","-c","if grep -q last; then echo FAIL; else echo PASS; fi"]}`)
+	err := run([]string{"validate", "--ai", "~/one", "~/two"})
+	if err == nil || !strings.Contains(err.Error(), "one [") {
+		t.Fatal("lost failure in final chunk", err)
+	}
+}
+
+func TestParallelChecks(t *testing.T) {
+	entered := make(chan int, 6)
+	release := make(chan struct{})
+	done := make(chan struct{})
+	go func() {
+		runChecks(6, func(i int) { entered <- i; <-release })
+		close(done)
+	}()
+	for range 3 {
+		select {
+		case <-entered:
+		case <-time.After(3 * time.Second):
+			close(release)
+			t.Fatal("workers did not run concurrently")
+		}
+	}
+	close(release)
+	<-done
+	if len(entered) != 3 {
+		t.Fatal("missing checks")
 	}
 }
