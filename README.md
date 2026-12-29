@@ -92,7 +92,7 @@ For dotfiles, run `skm install -g` on each machine and `skm sync -g` after chang
 }
 ```
 
-skm schedules the longest inputs first and reviews up to 12 batches in parallel. Each receives the full `SKILL.md`, a file list, and up to about 384 KiB of other text. Terminal progress shows completion, elapsed time, and a smoothed ETA. Estimates use time per character for the first 11 completed reviews, then fit a linear model with fixed overhead. If active batches run longer than predicted, skm raises the estimate for queued work. Timing data stays in memory for this run only. Set `NO_COLOR=1` to disable status colors.
+skm schedules the longest inputs first and reviews up to 12 batches in parallel. Each receives the full `SKILL.md`, a file list, and up to about 384 KiB of other text. Terminal progress shows completion, elapsed time, and a smoothed ETA. ETA appears after three valid reviews and uses a linear model with fixed overhead. If active batches run longer than predicted, skm raises the estimate for queued work. Timing data stays in memory for this run only. Set `NO_COLOR=1` to disable status colors.
 
 The summary counts each skill once at its highest severity. Details group findings by `FAIL`, `ERROR`, then `WARN`. A skill can appear in multiple groups, each with its own finding count. Passing skills appear only in the summary. Binary files are excluded from AI review. A pass covers only the reviewed text.
 

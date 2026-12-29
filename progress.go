@@ -32,9 +32,6 @@ func fitReviewTime(samples []reviewSample) (intercept, slope float64) {
 	}
 	x /= float64(len(samples))
 	y /= float64(len(samples))
-	if len(samples) < reviewWorkers {
-		return 0, y / x
-	}
 	var xx, xy float64
 	for _, s := range samples {
 		dx := float64(s.chars) - x
@@ -63,11 +60,11 @@ func (p *reviewProgress) smooth(now time.Time, estimate time.Duration) time.Dura
 }
 
 func (p *reviewProgress) eta(now time.Time) string {
+	if len(p.samples) < 3 {
+		return ""
+	}
 	if p.done == p.total {
 		return "0s"
-	}
-	if len(p.samples) == 0 {
-		return "--"
 	}
 	base, slope := fitReviewTime(p.samples)
 	predict := func(i int) time.Duration { return time.Duration(base + slope*float64(p.chars[i])) }
@@ -146,7 +143,11 @@ func (p *reviewProgress) eta(now time.Time) string {
 }
 
 func (p *reviewProgress) line(now time.Time) string {
-	return fmt.Sprintf("AI %.1f%% (%d/%d) elapsed %s ETA %s", 100*float64(p.done)/float64(p.total), p.done, p.total, now.Sub(p.started).Truncate(time.Second), p.eta(now))
+	line := fmt.Sprintf("AI %.1f%% (%d/%d) elapsed %s", 100*float64(p.done)/float64(p.total), p.done, p.total, now.Sub(p.started).Truncate(time.Second))
+	if eta := p.eta(now); eta != "" {
+		line += " ETA " + eta
+	}
+	return line
 }
 
 // Only the execution queue is reordered. Reports keep the original file order.
