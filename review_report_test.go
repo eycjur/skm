@@ -91,3 +91,23 @@ func TestSeparateFindingCounts(t *testing.T) {
 		t.Fatal(out.String())
 	}
 }
+
+func TestReviewOutcomeMessages(t *testing.T) {
+	fail := &reviewBatch{verdict: "FAIL"}
+	broken := &reviewBatch{err: errors.New("offline")}
+	for _, tc := range []struct {
+		batches []*reviewBatch
+		want    string
+	}{
+		{[]*reviewBatch{fail}, "AI review failed"},
+		{[]*reviewBatch{broken}, "AI review incomplete"},
+		{[]*reviewBatch{fail, broken}, "AI review failed and some checks could not complete"},
+		{[]*reviewBatch{broken, fail}, "AI review failed and some checks could not complete"},
+	} {
+		var out strings.Builder
+		err := printReports(&out, []skillReport{summarizeSkill("demo", tc.batches)})
+		if err == nil || err.Error() != tc.want {
+			t.Errorf("got %v, want %s", err, tc.want)
+		}
+	}
+}

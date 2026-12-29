@@ -116,8 +116,13 @@ func summarizeSkill(name string, batches []*reviewBatch) skillReport {
 
 func printReports(w io.Writer, reports []skillReport) error {
 	counts := map[string]int{}
+	incomplete := false
 	for _, r := range reports {
 		counts[r.status]++
+		// The highest verdict can hide an error in a different batch of the same skill.
+		if r.status == "ERROR" || slices.ContainsFunc(r.issues, func(f *finding) bool { return f.level == "ERROR" }) {
+			incomplete = true
+		}
 	}
 	fmt.Fprintf(w, "%d skills", len(reports))
 	for _, level := range reviewLevels {
@@ -153,8 +158,13 @@ func printReports(w io.Writer, reports []skillReport) error {
 			}
 		}
 	}
-	if counts["FAIL"]+counts["ERROR"] > 0 {
-		return errors.New("AI review failed or incomplete")
+	switch {
+	case counts["FAIL"] > 0 && incomplete:
+		return errors.New("AI review failed and some checks could not complete")
+	case counts["FAIL"] > 0:
+		return errors.New("AI review failed")
+	case incomplete:
+		return errors.New("AI review incomplete")
 	}
 	return nil
 }

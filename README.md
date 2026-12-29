@@ -96,7 +96,9 @@ skm reviews up to 12 batches in parallel. Each receives the full `SKILL.md`, a f
 
 The summary counts each skill once at its highest severity. Details group findings by `FAIL`, `ERROR`, then `WARN`. A skill can appear in multiple groups, each with its own finding count. Passing skills appear only in the summary. Binary files are excluded from AI review. A pass covers only the reviewed text.
 
-The CLI should return `PASS`, `WARN` (conditional risk), or `FAIL` (serious risk) on the first line. Only failures and review errors cause a nonzero exit code.
+Warnings require a concrete risk outside the requested scope during normal use. Routine setup, cleanup of generated files, and explicitly authorized actions alone do not warrant a warning.
+
+The CLI should return `PASS`, `WARN` (conditional risk), or `FAIL` (serious risk) on the first line. A failed review means serious findings. An incomplete review means some checks could not finish. Either condition causes a nonzero exit code.
 
 ## License
 
