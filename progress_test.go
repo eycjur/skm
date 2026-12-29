@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -94,5 +95,35 @@ func TestActiveReviewsCorrectEarlyETA(t *testing.T) {
 	}
 	if len(p.samples) != 3 {
 		t.Fatal("recorded active jobs as completed")
+	}
+}
+
+func TestDebugReviewLog(t *testing.T) {
+	var out strings.Builder
+	var jobs []*reviewBatch
+	for i := 1; i <= 4; i++ {
+		jobs = append(jobs, &reviewBatch{name: "demo", Number: i, Skill: strings.Repeat("private-content", i), Paths: []string{"private-path"}})
+	}
+	runReviews(&out, jobs, []string{"sh", "-c", "cat >/dev/null; echo WARN; echo private-report"}, true)
+	log := out.String()
+	for _, b := range jobs {
+		want := fmt.Sprintf("debug skill=demo batch=%d chars=%d start=", b.Number, b.inputChars())
+		if strings.Count(log, want) != 1 {
+			t.Fatal(log)
+		}
+	}
+	for _, want := range []string{"duration=", "status=WARN", "samples=3 intercept=", "slope=", "s/char", "ETA 0s"} {
+		if !strings.Contains(log, want) {
+			t.Fatal(log)
+		}
+	}
+	if strings.Contains(log, "private-") || strings.Contains(log, "\r") {
+		t.Fatal(log)
+	}
+}
+
+func TestDebugRequiresAI(t *testing.T) {
+	if err := (config{}).validate([]string{"--debug"}, nil); err == nil || !strings.Contains(err.Error(), "--debug requires") {
+		t.Fatal(err)
 	}
 }

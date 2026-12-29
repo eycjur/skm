@@ -152,14 +152,20 @@ FAIL: 実行経路と重大な危害の具体的な根拠あり。例は認証�
 `
 
 func (c config) validate(args []string, s skills) error {
-	ai := false
+	var ai, debug bool
 	var items []string
 	for _, a := range args {
-		if a == "--ai" {
+		switch a {
+		case "--ai":
 			ai = true
-		} else {
+		case "--debug":
+			debug = true
+		default:
 			items = append(items, a)
 		}
+	}
+	if debug && !ai {
+		return errors.New("--debug requires validate --ai")
 	}
 	if len(items) == 0 {
 		items = names(s)
@@ -203,9 +209,12 @@ func (c config) validate(args []string, s skills) error {
 				continue
 			}
 			r.batches = splitReview(r.files)
+			for _, b := range r.batches {
+				b.name = r.name
+			}
 			jobs = append(jobs, r.batches...)
 		}
-		runReviews(os.Stderr, jobs, c.AI)
+		runReviews(os.Stderr, jobs, c.AI, debug)
 		reports := make([]skillReport, len(results))
 		for i, r := range results {
 			if r.err != nil {
@@ -258,6 +267,7 @@ const (
 )
 
 type reviewBatch struct {
+	name    string
 	Skill   string       `json:"skill"`
 	Paths   []string     `json:"paths"`
 	Number  int          `json:"batch"`

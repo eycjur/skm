@@ -36,7 +36,7 @@ Append `@TAG` or `@SHA` (40 characters) to select a GitHub revision. The lockfil
 | `skm sync` | Apply configured agents without changing commits. |
 | `skm update [--dry-run] [NAME...]` | Update selected or all skills. Use `--dry-run` to preview changes. |
 | `skm remove NAME...` / `skm delete NAME...` | Remove links and lockfile entries. Keep source files. |
-| `skm validate [--ai] [NAME_OR_PATH...]` | Check selected skills or all registered skills. |
+| `skm validate [--ai [--debug]] [NAME_OR_PATH...]` | Check selected skills or all registered skills. |
 | `skm self-update` / `skm upgrade` | Update skm itself. |
 | `skm help` / `skm --help` | Show help. |
 
@@ -93,6 +93,8 @@ For dotfiles, run `skm install -g` on each machine and `skm sync -g` after chang
 ```
 
 skm schedules the longest inputs first and reviews up to 12 batches in parallel. Each receives the full `SKILL.md`, a file list, and up to about 384 KiB of other text. Terminal progress shows completion, elapsed time, and a smoothed ETA. ETA appears after three valid reviews and uses a linear model with fixed overhead. If active batches run longer than predicted, skm raises the estimate for queued work. Timing data stays in memory for this run only. Set `NO_COLOR=1` to disable status colors.
+
+Use `skm validate --ai --debug 2>skm-debug.log` to capture progress, ETA history, per-batch input character counts, start offsets, durations, verdicts, and model coefficients. Times are in seconds. Character counts use the same inputs as the estimator, excluding JSON formatting. Review reports stay on stdout.
 
 The summary counts each skill once at its highest severity. Details group findings by `FAIL`, `ERROR`, then `WARN`. A skill can appear in multiple groups, each with its own finding count. Passing skills appear only in the summary. Binary files are excluded from AI review. A pass covers only the reviewed text.
 

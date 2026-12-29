@@ -166,21 +166,21 @@ func reviewQueue(jobs []*reviewBatch) ([]int, []int) {
 	return order, chars
 }
 
-func runReviews(w io.Writer, jobs []*reviewBatch, command []string) {
+func runReviews(w io.Writer, jobs []*reviewBatch, command []string, debug bool) {
 	if len(jobs) == 0 {
 		return
 	}
 	order, chars := reviewQueue(jobs)
 	p := reviewProgress{started: time.Now(), active: map[int]time.Time{}, total: len(jobs), chars: chars}
 	var ticks <-chan time.Time
-	if isTerminal(w) {
+	if debug || isTerminal(w) {
 		ticker := time.NewTicker(time.Second)
 		defer ticker.Stop()
 		ticks = ticker.C
 	}
 	show := func() {
 		line := p.line(time.Now())
-		if ticks == nil {
+		if debug || ticks == nil {
 			fmt.Fprintln(w, line)
 			return
 		}
@@ -217,8 +217,24 @@ func runReviews(w io.Writer, jobs []*reviewBatch, command []string) {
 				continue
 			}
 			duration := e.at.Sub(p.active[e.index])
-			if jobs[order[e.index]].err == nil {
+			b := jobs[order[e.index]]
+			if b.err == nil {
 				p.samples = append(p.samples, reviewSample{p.chars[e.index], duration})
+			}
+			if debug {
+				status := b.verdict
+				if b.err != nil {
+					status = "ERROR"
+				}
+				fmt.Fprintf(w, "debug skill=%s batch=%d chars=%d start=%.3fs duration=%.3fs status=%s\n", b.name, b.Number, p.chars[e.index], p.active[e.index].Sub(p.started).Seconds(), duration.Seconds(), status)
+				if b.err == nil && len(p.samples) >= 3 {
+					base, slope := fitReviewTime(p.samples)
+					model := "linear"
+					if slope == 0 {
+						model = "mean"
+					}
+					fmt.Fprintf(w, "debug model=%s samples=%d intercept=%.6fs slope=%.9fs/char\n", model, len(p.samples), base/float64(time.Second), slope/float64(time.Second))
+				}
 			}
 			p.chars[e.index] = -1
 			delete(p.active, e.index)
