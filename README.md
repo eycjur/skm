@@ -48,11 +48,14 @@ All settings in `~/.config/skm/config.json` are optional. Both `//` and `/* … 
 
 ```jsonc
 {
+  "defaultGlobal": true,
   // Global only. Defaults to ~/.skm-lock.json.
   "lockFile": "~/dotfiles/.skm-lock.json",
   "agents": ["agents", "claude", "codex"]
 }
 ```
+
+Set `defaultGlobal` to `true` to omit `-g`. Use `--local` to override it for one command. The default is `false`.
 
 Projects use `./.skm-lock.json`. skm creates agent directories such as `./.claude/skills` or `~/.claude/skills` with `-g`. Add `cursor` or `grok` to the default agents as needed. Global commands also accept absolute paths and `~/` paths.
 

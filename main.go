@@ -13,7 +13,7 @@ import (
 )
 
 const help = `skm — agent skill manager
-  skm [-g|--global] COMMAND         default scope: current directory
+  skm [-g|--global|--local] COMMAND   override the default scope
   skm add SOURCE... [-s NAME]...   owner/repo[@TAG|@SHA] or local directory
   skm remove|delete NAME...
   skm list
@@ -25,10 +25,11 @@ const help = `skm — agent skill manager
 Config: ~/.config/skm/config.json   Global lock: ~/.skm-lock.json (lockFile)`
 
 type config struct {
-	project  string
-	LockFile string   `json:"lockFile"`
-	Agents   []string `json:"agents"`
-	AI       []string `json:"aiCommand"`
+	DefaultGlobal bool `json:"defaultGlobal"`
+	project       string
+	LockFile      string   `json:"lockFile"`
+	Agents        []string `json:"agents"`
+	AI            []string `json:"aiCommand"`
 }
 type skill struct {
 	Source string   `json:"source"`
@@ -115,12 +116,14 @@ func main() {
 	}
 }
 func run(argv []string) error {
-	global, dry := false, false
+	var global, project, dry bool
 	var positional []string
 	for _, a := range argv {
 		switch a {
 		case "-g", "--global":
 			global = true
+		case "--local":
+			project = true
 		case "--dry-run":
 			dry = true
 		default:
@@ -133,6 +136,9 @@ func run(argv []string) error {
 		return nil
 	}
 	cmd, args := argv[0], argv[1:]
+	if global && project {
+		return errors.New("--global and --local cannot be combined")
+	}
 	if dry && cmd != "update" {
 		return errors.New("--dry-run requires update")
 	}
@@ -151,7 +157,7 @@ func run(argv []string) error {
 	}
 	data := expand("~/.local/share/skm")
 	state := filepath.Join(data, "links.json")
-	if global {
+	if global || (c.DefaultGlobal && !project) {
 		c.LockFile = expand(c.LockFile)
 	} else {
 		cwd, e := os.Getwd()

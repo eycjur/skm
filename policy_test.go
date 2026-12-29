@@ -135,3 +135,24 @@ func TestReviewProgress(t *testing.T) {
 		}
 	}
 }
+
+func TestDefaultGlobal(t *testing.T) {
+	setup(t)
+	put(t, "~/.config/skm/config.json", `{"defaultGlobal":true,"lockFile":"~/dotfiles/.skm-lock.json"}`)
+	put(t, "src/one/SKILL.md", doc("one"))
+	put(t, "src/two/SKILL.md", doc("two"))
+	must(t, run([]string{"add", "./src/one"}))
+	must(t, run([]string{"add", "--local", "./src/two"}))
+	if err := run([]string{"-g", "remove", "--local", "one"}); err == nil {
+		t.Fatal("accepted conflicting flags")
+	}
+	for path, name := range map[string]string{"~/dotfiles/.skm-lock.json": "one", ".skm-lock.json": "two"} {
+		if s := load(t, path); len(s) != 1 || s[name].Source == "" {
+			t.Fatal(path, s)
+		}
+	}
+	for _, link := range []string{"~/.agents/skills/one", ".agents/skills/two"} {
+		_, err := os.Stat(expand(link))
+		must(t, err)
+	}
+}
