@@ -16,7 +16,7 @@ const help = `skm — agent skill manager
   skm [-g|--global|--local] COMMAND   override the default scope
   skm add SOURCE... [-s NAME]...   owner/repo[@TAG|@SHA] or local directory
   skm remove|delete NAME...
-  skm list
+  skm list [NAME | -v | --verbose]  show skills or full details
   skm update [--dry-run] [NAME...]
   skm self-update|upgrade           update the skm executable
   skm validate [--ai] [NAME|PATH...]
@@ -214,15 +214,7 @@ func run(argv []string) error {
 
 	switch cmd {
 	case "list":
-		if len(args) != 0 {
-			return errors.New(help)
-		}
-		reports := assess(s)
-		for _, n := range names(s) {
-			x := s[n]
-			fmt.Printf("%s\t%s\t%s\t%s\t%s\n", n, x.Source, x.Commit, strings.Join(x.Agents, ","), reports[n])
-		}
-		return nil
+		return s.list(os.Stdout, args)
 	case "validate":
 		return c.validate(args, s)
 	case "add", "update":

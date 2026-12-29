@@ -23,11 +23,13 @@ func statusLabel(w io.Writer, status string) string {
 		return status
 	}
 	switch status {
-	case "PASS":
-		return "\033[32mPASS\033[0m"
-	case "WARN":
-		return "\033[33mWARN\033[0m"
-	case "FAIL", "ERROR":
+	case "PASS", "verified", "audited":
+		return "\033[32m" + status + "\033[0m"
+	case "local":
+		return "\033[36m" + status + "\033[0m"
+	case "WARN", "MEDIUM", "LOW", "unsigned", "unverified":
+		return "\033[33m" + status + "\033[0m"
+	case "FAIL", "ERROR", "CRITICAL", "HIGH":
 		return "\033[31m" + status + "\033[0m"
 	}
 	return status

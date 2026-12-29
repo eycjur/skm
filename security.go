@@ -24,7 +24,8 @@ func lookup(url string, v any) (int, error) {
 }
 
 type report struct {
-	signature, audit string
+	signature, audit, risk string
+	warnings               []string
 }
 
 func (r report) String() string {
@@ -76,7 +77,6 @@ func (r *report) checkAudit(source, name string) {
 		return
 	}
 	r.audit = "not audited"
-	var flagged []string
 	for _, a := range result.Audits {
 		status, risk := strings.ToLower(a.Status), strings.ToLower(a.RiskLevel)
 		switch {
@@ -85,7 +85,19 @@ func (r *report) checkAudit(source, name string) {
 			if validName.MatchString(a.Slug) {
 				link += "/security/" + a.Slug
 			}
-			flagged = append(flagged, fmt.Sprintf("%q %s %s", a.Provider, strings.TrimSpace(status+" "+strings.ToUpper(risk)), link))
+			level := strings.ToUpper(risk)
+			switch level {
+			case "CRITICAL", "HIGH", "MEDIUM", "LOW":
+			default:
+				level = "WARN"
+				if status == "fail" || status == "failed" {
+					level = "FAIL"
+				}
+			}
+			if r.risk == "" || auditRank(level) < auditRank(r.risk) {
+				r.risk = level
+			}
+			r.warnings = append(r.warnings, fmt.Sprintf("%q %s %s", a.Provider, strings.TrimSpace(status+" "+strings.ToUpper(risk)), link))
 		case status == "pass":
 			if r.audit != "unavailable" {
 				r.audit = "audited"
@@ -94,8 +106,8 @@ func (r *report) checkAudit(source, name string) {
 			r.audit = "unavailable"
 		}
 	}
-	if len(flagged) > 0 {
-		r.audit = "WARNING " + strings.Join(flagged, ", ")
+	if len(r.warnings) > 0 {
+		r.audit = "WARNING " + strings.Join(r.warnings, ", ")
 	}
 }
 

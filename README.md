@@ -31,7 +31,7 @@ Append `@TAG` or `@SHA` (40 characters) to select a GitHub revision. The lockfil
 | Command | Purpose |
 | --- | --- |
 | `skm add SOURCE... [-s NAME]...` | Add all skills or repeat `-s` to select specific ones. |
-| `skm list` | Show sources, commits, agents, signatures, and audits. |
+| `skm list [NAME]` | List skills by highest audit risk. Use `skm list pptx` for details or `skm list -v` for all commits, agents, and audit links. |
 | `skm install` | Restore locked commits and agents. |
 | `skm sync` | Apply configured agents without changing commits. |
 | `skm update [--dry-run] [NAME...]` | Update selected or all skills. Use `--dry-run` to preview changes. |
