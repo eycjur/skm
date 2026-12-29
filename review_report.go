@@ -124,28 +124,33 @@ func printReports(w io.Writer, reports []skillReport) error {
 		fmt.Fprintf(w, "  %s %d", statusLabel(w, level), counts[level])
 	}
 	fmt.Fprintln(w)
-	rank := func(level string) int { return slices.Index(reviewLevels, level) }
-	slices.SortStableFunc(reports, func(a, b skillReport) int { return rank(a.status) - rank(b.status) })
-	for _, r := range reports {
-		if r.status == "PASS" {
+	for _, level := range reviewLevels {
+		if level == "PASS" {
 			continue
 		}
-		fmt.Fprintf(w, "%s %s", statusLabel(w, r.status), r.name)
-		if len(r.issues) > 0 {
-			fmt.Fprintf(w, " (%d)", len(r.issues))
-		}
-		fmt.Fprintln(w)
-		slices.SortStableFunc(r.issues, func(a, b *finding) int { return rank(a.level) - rank(b.level) })
-		for _, f := range r.issues {
-			fmt.Fprint(w, "  ")
-			if f.level != r.status {
-				fmt.Fprint(w, statusLabel(w, f.level), " ")
+		for _, r := range reports {
+			var issues []*finding
+			for _, f := range r.issues {
+				if f.level == level {
+					issues = append(issues, f)
+				}
 			}
-			fmt.Fprint(w, f.message)
-			if len(f.paths) > 0 {
-				fmt.Fprintf(w, " (%s)", shortPaths(f.paths))
+			// Keep a bare verdict visible even when the model omitted the details.
+			if len(issues) == 0 && r.status != level {
+				continue
+			}
+			fmt.Fprintf(w, "%s %s", statusLabel(w, level), r.name)
+			if len(issues) > 0 {
+				fmt.Fprintf(w, " (%d)", len(issues))
 			}
 			fmt.Fprintln(w)
+			for _, f := range issues {
+				fmt.Fprint(w, "  ", f.message)
+				if len(f.paths) > 0 {
+					fmt.Fprintf(w, " (%s)", shortPaths(f.paths))
+				}
+				fmt.Fprintln(w)
+			}
 		}
 	}
 	if counts["FAIL"]+counts["ERROR"] > 0 {

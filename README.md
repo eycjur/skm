@@ -94,7 +94,7 @@ For dotfiles, run `skm install -g` on each machine and `skm sync -g` after chang
 
 skm reviews up to 12 batches in parallel. Each receives the full `SKILL.md`, a file list, and up to about 384 KiB of other text. Terminal progress refreshes every second with elapsed time and estimated time remaining. For the last running batches, ETA uses completed batches that took longer than the current elapsed time. If none did, skm shows the longest active runtime instead. Set `NO_COLOR=1` to disable status colors.
 
-Results count skills by their highest severity and list issues in order of `FAIL`, `ERROR`, then `WARN`. Passing skills appear only in the summary. Binary files are excluded from AI review. A pass covers only the reviewed text.
+The summary counts each skill once at its highest severity. Details group findings by `FAIL`, `ERROR`, then `WARN`. A skill can appear in multiple groups, each with its own finding count. Passing skills appear only in the summary. Binary files are excluded from AI review. A pass covers only the reviewed text.
 
 The CLI should return `PASS`, `WARN` (conditional risk), or `FAIL` (serious risk) on the first line. Only failures and review errors cause a nonzero exit code.
 

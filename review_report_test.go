@@ -39,13 +39,14 @@ func TestReviewReport(t *testing.T) {
 		t.Fatal("expected failure")
 	}
 	want := `4 skills  FAIL 1  ERROR 1  WARN 1  PASS 1
-FAIL bad (2)
+FAIL bad (1)
   deletes originals (c.py, a.md +1)
-  WARN secondary (f.md)
 ERROR broken (1)
   [1/1] offline
 WARN demo (1)
   check scope (a.md, b.md)
+WARN bad (1)
+  secondary (f.md)
 `
 	if out.String() != want {
 		t.Fatal(out.String())
@@ -78,4 +79,15 @@ func TestWarnDoesNotFail(t *testing.T) {
 	put(t, "~/one/SKILL.md", doc("one"))
 	put(t, "~/.config/skm/config.json", `{"aiCommand":["sh","-c","cat >/dev/null; echo WARN; echo 'WARN|cleanup|SKILL.md|review scope'"]}`)
 	execute(t, "validate", "--ai", "~/one")
+}
+
+func TestSeparateFindingCounts(t *testing.T) {
+	var out strings.Builder
+	r := summarizeSkill("treg", []*reviewBatch{{verdict: "FAIL", report: "FAIL|a|SKILL.md|one\nWARN|b|SKILL.md|two\nWARN|c|SKILL.md|three\nWARN|d|SKILL.md|four\nWARN|e|SKILL.md|five"}})
+	if printReports(&out, []skillReport{r}) == nil {
+		t.Fatal("expected failure")
+	}
+	if !strings.Contains(out.String(), "FAIL treg (1)\n  one (SKILL.md)\nWARN treg (4)\n  two (SKILL.md)") {
+		t.Fatal(out.String())
+	}
 }
