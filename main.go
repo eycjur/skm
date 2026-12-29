@@ -68,7 +68,7 @@ func read(path string, v any) error {
 		return err
 	}
 	if _, ok := v.(*config); ok {
-		if err = stripComments(b); err != nil {
+		if err = normalizeConfig(b); err != nil {
 			return fmt.Errorf("%s: %w", path, err)
 		}
 	}

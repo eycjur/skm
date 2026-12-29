@@ -44,7 +44,7 @@ skm displays GitHub signature status and links to [skills.sh](https://skills.sh)
 
 ## Configuration
 
-All settings in `~/.config/skm/config.json` are optional. Both `//` and `/* … */` comments are supported.
+All settings in `~/.config/skm/config.json` are optional. Comments (`//` and `/* … */`) and trailing commas in objects and arrays are supported.
 
 ```jsonc
 {

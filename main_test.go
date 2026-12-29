@@ -162,18 +162,18 @@ func TestValidation(t *testing.T) {
 	}
 }
 
-func TestConfigComments(t *testing.T) {
+func TestConfigCommentsAndTrailingCommas(t *testing.T) {
 	setup(t)
 	const path = "~/.config/skm/config.json"
 	put(t, path, `// settings
 {
   "lockFile": "~/dotfiles/.skm-lock.json", /* multi
-  line */ "agents": ["claude" /*, "codex" */],
-  "aiCommand": ["https://example.org/*x*/", "a\"//b", "c\\"] // comment
+  line */ "agents": ["claude", /* "codex" */],
+  "aiCommand": ["https://example.org/*x*/", "a\"//b", "c\\", ",]}",], // comment
 }// end`)
 	var c config
 	must(t, read(expand(path), &c))
-	if strings.Join(c.AI, "|") != `https://example.org/*x*/|a"//b|c\` {
+	if strings.Join(c.AI, "|") != `https://example.org/*x*/|a"//b|c\|,]}` {
 		t.Fatal(c.AI)
 	}
 	put(t, "~/one/SKILL.md", doc("one"))
@@ -185,7 +185,11 @@ func TestConfigComments(t *testing.T) {
 	if run([]string{"-g", "list"}) == nil {
 		t.Fatal("accepted comment in lock")
 	}
-	for _, bad := range []string{`{} /* open`, `{"agents":["claude"],}`, `{"x":1/**/2}`} {
+	put(t, "~/dotfiles/.skm-lock.json", `{"version":1,"skills":{},}`)
+	if run([]string{"-g", "list"}) == nil {
+		t.Fatal("accepted trailing comma in lock")
+	}
+	for _, bad := range []string{`{} /* open`, `{,}`, `{"agents":[,]}`, `{"agents":["claude",,]}`, `{"agents":["claude"],,}`, `{"x":1/**/2}`} {
 		put(t, path, bad)
 		if read(expand(path), &c) == nil {
 			t.Fatalf("accepted %s", bad)
