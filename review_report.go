@@ -25,6 +25,8 @@ func statusLabel(w io.Writer, status string) string {
 	switch status {
 	case "PASS", "verified", "audited":
 		return "\033[32m" + status + "\033[0m"
+	case "INFO":
+		return "\033[34m" + status + "\033[0m"
 	case "local":
 		return "\033[36m" + status + "\033[0m"
 	case "WARN", "MEDIUM", "LOW", "unsigned", "unverified", "rate limited":
@@ -45,9 +47,11 @@ type skillReport struct {
 	issues       []*finding
 }
 
+var reviewRank = map[string]int{"PASS": 0, "INFO": 1, "WARN": 2, "ERROR": 3, "CRITICAL": 4}
+
 func findingFields(line string) []string {
 	parts := strings.SplitN(strings.TrimSpace(line), "|", 4)
-	if len(parts) != 4 || (parts[0] != "FAIL" && parts[0] != "WARN") {
+	if len(parts) != 4 || (parts[0] != "CRITICAL" && parts[0] != "WARN" && parts[0] != "INFO") {
 		return nil
 	}
 	for i, p := range parts {
@@ -69,7 +73,7 @@ func summarizeSkill(name string, batches []*reviewBatch) skillReport {
 				message += " " + b.report
 			}
 			r.issues = append(r.issues, &finding{level: "ERROR", message: message})
-			if r.status != "FAIL" {
+			if r.status != "CRITICAL" {
 				r.status = "ERROR"
 			}
 			continue
@@ -84,7 +88,7 @@ func summarizeSkill(name string, batches []*reviewBatch) skillReport {
 			severity, id, path, message := level, line, "", line
 			if parts != nil {
 				severity, id, path, message = parts[0], parts[1], parts[2], parts[3]
-				if severity == "FAIL" || level == "PASS" {
+				if reviewRank[severity] > reviewRank[level] {
 					level = severity
 				}
 			} else if level == "PASS" {
@@ -95,7 +99,7 @@ func summarizeSkill(name string, batches []*reviewBatch) skillReport {
 				f = &finding{level: severity, message: message}
 				byID[id] = f
 				r.issues = append(r.issues, f)
-			} else if severity == "FAIL" && f.level != "FAIL" {
+			} else if reviewRank[severity] > reviewRank[f.level] {
 				f.level, f.message = severity, message
 				if path != "" {
 					f.paths = append([]string{path}, slices.DeleteFunc(f.paths, func(p string) bool { return p == path })...)
@@ -105,14 +109,14 @@ func summarizeSkill(name string, batches []*reviewBatch) skillReport {
 				f.paths = append(f.paths, path)
 			}
 		}
-		if level == "FAIL" || level == "WARN" && r.status == "PASS" {
+		if reviewRank[level] > reviewRank[r.status] {
 			r.status = level
 		}
 	}
 	return r
 }
 
-func printReports(w io.Writer, reports []skillReport) error {
+func printReports(w io.Writer, reports []skillReport, verbose bool) error {
 	counts := map[string]int{}
 	incomplete := false
 	for _, r := range reports {
@@ -123,11 +127,15 @@ func printReports(w io.Writer, reports []skillReport) error {
 		}
 	}
 	fmt.Fprintf(w, "%d skills", len(reports))
-	for _, level := range []string{"FAIL", "WARN", "PASS", "ERROR"} {
+	for _, level := range []string{"CRITICAL", "WARN", "INFO", "PASS", "ERROR"} {
 		fmt.Fprintf(w, "  %s %d", statusLabel(w, level), counts[level])
 	}
 	fmt.Fprintln(w)
-	for _, level := range []string{"FAIL", "ERROR", "WARN"} {
+	levels := []string{"CRITICAL", "ERROR", "WARN"}
+	if verbose {
+		levels = append(levels, "INFO")
+	}
+	for _, level := range levels {
 		for _, r := range reports {
 			var issues []*finding
 			for _, f := range r.issues {
@@ -154,9 +162,9 @@ func printReports(w io.Writer, reports []skillReport) error {
 		}
 	}
 	switch {
-	case counts["FAIL"] > 0 && incomplete:
+	case counts["CRITICAL"] > 0 && incomplete:
 		return errors.New("AI review failed and some checks could not complete")
-	case counts["FAIL"] > 0:
+	case counts["CRITICAL"] > 0:
 		return errors.New("AI review failed")
 	case incomplete:
 		return errors.New("AI review incomplete")

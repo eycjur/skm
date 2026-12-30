@@ -127,13 +127,13 @@ func TestReports(t *testing.T) {
 func TestReviewProgress(t *testing.T) {
 	var out strings.Builder
 	jobs := []*reviewBatch{{}, {}}
-	runReviews(&out, jobs, []string{"sh", "-c", "cat >/dev/null; echo FAIL; echo review-reason"}, 2, false)
+	runReviews(&out, jobs, []string{"sh", "-c", "cat >/dev/null; echo CRITICAL; echo review-reason"}, 2, false)
 	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
 	if len(lines) != 3 || lines[0] != "AI 0.0% (0/2) elapsed 0s" || !strings.HasPrefix(lines[1], "AI 50.0% (1/2) elapsed ") || !strings.HasPrefix(lines[2], "AI 100.0% (2/2) elapsed ") || !strings.Contains(lines[1], " ETA ") || !strings.HasSuffix(lines[2], " ETA 0s") {
 		t.Fatal(out.String())
 	}
 	for _, b := range jobs {
-		if b.err != nil || b.verdict != "FAIL" || b.report != "review-reason" {
+		if b.err != nil || b.verdict != "CRITICAL" || b.report != "review-reason" {
 			t.Fatal("missing final report", b)
 		}
 	}

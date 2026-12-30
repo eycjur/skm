@@ -19,7 +19,7 @@ const help = `skm — agent skill manager
   skm list [NAME | -v | --verbose]  show skills or full details
   skm update [--dry-run] [NAME...]
   skm self-update|upgrade           update the skm executable
-  skm validate [--ai [--debug]] [NAME|PATH...]
+  skm validate [--ai [--verbose] [--debug]] [NAME|PATH...]
   skm install                       restore locked commits and agents
   skm sync                          also reconcile configured agents
 Config: ~/.config/skm/config.json   Global lock: ~/.skm-lock.json (lockFile)`

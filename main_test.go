@@ -156,7 +156,7 @@ func TestValidation(t *testing.T) {
 	}
 	put(t, "~/.config/skm/config.json", `{"aiCommand":["sh","-c","grep -q Instructions && echo PASS"]}`)
 	execute(t, "validate", "--ai", "~/one")
-	put(t, "~/.config/skm/config.json", `{"aiCommand":["echo","FAIL"]}`)
+	put(t, "~/.config/skm/config.json", `{"aiCommand":["echo","CRITICAL"]}`)
 	if run([]string{"-g", "validate", "--ai", "~/one"}) == nil {
 		t.Fatal("ignored AI rejection")
 	}
@@ -426,7 +426,7 @@ func TestReviewChunks(t *testing.T) {
 	put(t, "~/one/SKILL.md", doc("one"))
 	put(t, "~/one/notes.md", text)
 	put(t, "~/two/SKILL.md", doc("two"))
-	put(t, "~/.config/skm/config.json", `{"aiCommand":["sh","-c","if grep -q last; then echo FAIL; else echo PASS; fi"]}`)
+	put(t, "~/.config/skm/config.json", `{"aiCommand":["sh","-c","if grep -q last; then echo CRITICAL; else echo PASS; fi"]}`)
 	err := run([]string{"-g", "validate", "--ai", "~/one", "~/two"})
 	if err == nil {
 		t.Fatal("lost failure in final chunk", err)

@@ -36,7 +36,7 @@ Append `@TAG` or `@SHA` (40 characters) to select a GitHub revision. The lockfil
 | `skm sync` | Apply configured agents without changing commits. |
 | `skm update [--dry-run] [NAME...]` | Update selected or all skills. Use `--dry-run` to preview changes. |
 | `skm remove NAME...` / `skm delete NAME...` | Remove links and lockfile entries. Keep source files. |
-| `skm validate [--ai [--debug]] [NAME_OR_PATH...]` | Check selected skills or all registered skills. |
+| `skm validate [--ai [--verbose] [--debug]] [NAME_OR_PATH...]` | Check selected skills or all registered skills. |
 | `skm self-update` / `skm upgrade` | Update skm itself. |
 | `skm help` / `skm --help` | Show help. |
 
@@ -97,11 +97,16 @@ Set `aiConcurrency` to a positive integer to limit parallel AI reviews (default 
 
 Use `skm validate --ai --debug 2>skm-debug.log` to capture progress, ETA history, per-batch input character counts, start offsets, durations, verdicts, and mean batch duration. Times are in seconds. Character counts exclude JSON formatting. Review reports stay on stdout.
 
-The summary counts each skill once at its highest severity. Details group findings by `FAIL`, `ERROR`, then `WARN`. A skill can appear in multiple groups, each with its own finding count. Passing skills appear only in the summary. Binary files are excluded from AI review. A pass covers only the reviewed text.
+The summary counts each skill once at its highest severity. Use `skm validate --ai --verbose` (or `-v`) to include `INFO` details. Binary files are excluded.
 
-AI review focuses on what happens when you install or use a skill. Routine setup, replacing generated output, and illustrative examples alone qualify for `PASS`. `WARN` flags concrete risks such as accidental data loss or running untrusted model code. `FAIL` requires direct evidence of serious unauthorized actions or instructions that hijack the agent or review.
+The AI command should return one verdict on its first line.
 
-The CLI should return `PASS`, `WARN`, or `FAIL` on the first line. Both `FAIL` and incomplete checks (`ERROR`) cause a nonzero exit code.
+- `CRITICAL` — direct evidence of serious unauthorized actions or instructions to hijack the agent or review.
+- `WARN` — a realistic risk of serious harm that requires precautions before use, such as losing original files or running untrusted code.
+- `INFO` — limited side effects worth knowing about, such as a small extra fee.
+- `PASS` — no actionable concerns in the reviewed text. Routine cleanup and illustrative examples alone are fine.
+
+Only `CRITICAL` and incomplete checks (`ERROR`) cause a nonzero review exit.
 
 ## License
 
