@@ -93,7 +93,7 @@ For dotfiles, run `skm install -g` on each machine and `skm sync -g` after chang
 }
 ```
 
-Set `aiConcurrency` to a positive integer to limit parallel AI reviews (default `12`). skm schedules the longest inputs first. Each receives the full `SKILL.md`, a file list, and up to about 512 KiB of other text. Terminal progress shows completion, elapsed time, and a smoothed ETA. After the first valid result, skm estimates remaining time from the mean batch duration, concurrency, and time already spent on active batches. Timing data stays in memory for this run only. Set `NO_COLOR=1` to disable status colors.
+Set `aiConcurrency` to a positive integer to limit parallel AI reviews (default `12`). skm schedules the longest inputs first. Each receives the full `SKILL.md`, a file list, and up to about 512 KiB of other text. Terminal progress shows completion, elapsed time, and a smoothed ETA. After the first valid result, skm estimates remaining time from the mean batch duration, concurrency, and time already spent on active batches. Active batches that exceed the mean raise the estimate for queued work. Timing data stays in memory for this run only. Set `NO_COLOR=1` to disable status colors.
 
 Use `skm validate --ai --debug 2>skm-debug.log` to capture progress, ETA history, per-batch input character counts, start offsets, durations, verdicts, and mean batch duration. Times are in seconds. Character counts exclude JSON formatting. Review reports stay on stdout.
 

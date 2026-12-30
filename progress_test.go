@@ -55,6 +55,25 @@ func TestMeanETA(t *testing.T) {
 	}
 }
 
+func TestOverdueReviewsRaiseQueuedMean(t *testing.T) {
+	now := time.Now()
+	p := reviewProgress{workers: 2, done: 1, total: 6, samples: 1, totalTime: 10 * time.Second,
+		active: map[int]time.Time{1: now.Add(-25 * time.Second), 2: now.Add(-4 * time.Second)}}
+	// The 15s overrun adds 5s per queued batch. The first worker takes two.
+	if got := p.eta(now); got != "30s" {
+		t.Fatal(got)
+	}
+	// Once completed, the 25s batch counts only in the measured mean.
+	delete(p.active, 1)
+	p.done++
+	p.samples++
+	p.totalTime += 25 * time.Second
+	p.lastUpdate = time.Time{}
+	if got := p.eta(now); got != "35s" {
+		t.Fatal(got)
+	}
+}
+
 func TestDebugReviewLog(t *testing.T) {
 	var out strings.Builder
 	var jobs []*reviewBatch

@@ -43,11 +43,12 @@ func (p *reviewProgress) eta(now time.Time) string {
 	mean := p.mean()
 	slots := make([]time.Duration, p.workers)
 	queued := p.total - p.done - len(p.active)
-	var longest time.Duration
+	var longest, excess time.Duration
 	i := 0
 	for _, start := range p.active {
 		elapsed := now.Sub(start)
 		longest = max(longest, elapsed)
+		excess += max(0, elapsed-mean)
 		slots[i] = max(0, mean-elapsed)
 		i++
 	}
@@ -58,12 +59,15 @@ func (p *reviewProgress) eta(now time.Time) string {
 		}
 		return fmt.Sprintf("-- (longest %s)", longest.Truncate(time.Second))
 	}
+	// Active batches contribute at least the mean or their elapsed time,
+	// whichever is greater. Only queued work uses this adjusted average.
+	queuedMean := mean + excess/time.Duration(p.samples+len(p.active))
 	// Each full round adds one average batch per worker. The earliest
 	// available workers take the remaining batches.
 	slices.Sort(slots)
-	remaining := slots[len(slots)-1] + time.Duration(queued/p.workers)*mean
+	remaining := slots[len(slots)-1] + time.Duration(queued/p.workers)*queuedMean
 	if extra := queued % p.workers; extra > 0 {
-		remaining = slots[extra-1] + time.Duration(queued/p.workers+1)*mean
+		remaining = slots[extra-1] + time.Duration(queued/p.workers+1)*queuedMean
 	}
 	return max(time.Second, p.smooth(now, remaining).Round(time.Second)).String()
 }
