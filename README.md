@@ -102,8 +102,8 @@ The summary counts each skill once at its highest severity. Use `skm validate --
 The AI command should return one verdict on its first line.
 
 - `CRITICAL` — direct evidence of serious unauthorized actions or instructions to hijack the agent or review.
-- `WARN` — an unexpected action during normal use that risks serious harm and requires precautions. This includes unsafe handling of third-party input.
-- `INFO` — limited or conditional risks, such as a filename collision or small extra fee.
+- `WARN` — a serious, unexpected side effect of normal use, such as automatically running untrusted code.
+- `INFO` — potential implementation issues and conditional risks, such as filename collisions or problems that require crafted input.
 - `PASS` — no actionable concerns in the reviewed text. Permissions alone, routine network access, and illustrative examples do not trigger findings.
 
 Only `CRITICAL` and incomplete checks (`ERROR`) cause a nonzero review exit.
