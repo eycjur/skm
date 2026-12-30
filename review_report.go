@@ -45,8 +45,6 @@ type skillReport struct {
 	issues       []*finding
 }
 
-var reviewLevels = []string{"FAIL", "ERROR", "WARN", "PASS"}
-
 func findingFields(line string) []string {
 	parts := strings.SplitN(strings.TrimSpace(line), "|", 4)
 	if len(parts) != 4 || (parts[0] != "FAIL" && parts[0] != "WARN") {
@@ -125,14 +123,11 @@ func printReports(w io.Writer, reports []skillReport) error {
 		}
 	}
 	fmt.Fprintf(w, "%d skills", len(reports))
-	for _, level := range reviewLevels {
+	for _, level := range []string{"FAIL", "WARN", "PASS", "ERROR"} {
 		fmt.Fprintf(w, "  %s %d", statusLabel(w, level), counts[level])
 	}
 	fmt.Fprintln(w)
-	for _, level := range reviewLevels {
-		if level == "PASS" {
-			continue
-		}
+	for _, level := range []string{"FAIL", "ERROR", "WARN"} {
 		for _, r := range reports {
 			var issues []*finding
 			for _, f := range r.issues {

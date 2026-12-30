@@ -38,7 +38,7 @@ func TestReviewReport(t *testing.T) {
 	if printReports(&out, reports) == nil {
 		t.Fatal("expected failure")
 	}
-	want := `4 skills  FAIL 1  ERROR 1  WARN 1  PASS 1
+	want := `4 skills  FAIL 1  WARN 1  PASS 1  ERROR 1
 FAIL bad (1)
   deletes originals (c.py, a.md +1)
 ERROR broken (1)
