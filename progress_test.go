@@ -18,12 +18,12 @@ func TestReviewQueue(t *testing.T) {
 
 func TestSmoothedETA(t *testing.T) {
 	now := time.Now()
-	p := reviewProgress{workers: 2, started: now, total: 5}
+	p := reviewProgress{started: now.Add(-5 * time.Second), total: 5}
 	if strings.Contains(p.line(now), "ETA") {
 		t.Fatal("estimate before first result")
 	}
-	p.done, p.samples, p.totalTime = 1, 1, 10*time.Second
-	if got := p.line(now); got != "AI 20.0% (1/5) elapsed 0s ETA 20s" {
+	p.done = 1
+	if got := p.line(now); got != "AI 20.0% (1/5) elapsed 5s ETA 20s" {
 		t.Fatal(got)
 	}
 	if got := p.smooth(now.Add(time.Second), 29*time.Second); got != 21*time.Second {
@@ -35,41 +35,18 @@ func TestSmoothedETA(t *testing.T) {
 	}
 }
 
-func TestMeanETA(t *testing.T) {
+func TestCountETA(t *testing.T) {
 	now := time.Now()
-	// Two valid completions and one error. The average is 10 seconds.
-	p := reviewProgress{workers: 2, done: 3, total: 8, samples: 2, totalTime: 20 * time.Second,
-		active: map[int]time.Time{3: now.Add(-6 * time.Second), 4: now.Add(-2 * time.Second)}}
-	// The workers have 4s and 8s left. Three queued batches finish at 14s, 18s and 24s.
-	if got := p.eta(now); got != "24s" {
+	p := reviewProgress{started: now.Add(-30 * time.Second), done: 10, total: 43}
+	if got := p.eta(now); got != "1m39s" {
 		t.Fatal(got)
 	}
-	p.lastUpdate = time.Time{}
-	p.total = 7
-	if got := p.eta(now); got != "18s" {
+	// Without another completion, elapsed time increases the projection.
+	if got := p.eta(now.Add(10 * time.Second)); got != "1m38s" {
 		t.Fatal(got)
 	}
-	p.total = 5
-	if got := p.eta(now.Add(6 * time.Second)); got != "--" {
-		t.Fatal(got)
-	}
-}
-
-func TestOverdueReviewsRaiseQueuedMean(t *testing.T) {
-	now := time.Now()
-	p := reviewProgress{workers: 2, done: 1, total: 6, samples: 1, totalTime: 10 * time.Second,
-		active: map[int]time.Time{1: now.Add(-25 * time.Second), 2: now.Add(-4 * time.Second)}}
-	// The 15s overrun adds 5s per queued batch. The first worker takes two.
-	if got := p.eta(now); got != "30s" {
-		t.Fatal(got)
-	}
-	// Once completed, the 25s batch counts only in the measured mean.
-	delete(p.active, 1)
-	p.done++
-	p.samples++
-	p.totalTime += 25 * time.Second
-	p.lastUpdate = time.Time{}
-	if got := p.eta(now); got != "35s" {
+	p = reviewProgress{started: now.Add(-84 * time.Second), done: 42, total: 43}
+	if got := p.eta(now); got != "2s" {
 		t.Fatal(got)
 	}
 }

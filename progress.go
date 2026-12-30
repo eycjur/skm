@@ -9,18 +9,10 @@ import (
 )
 
 type reviewProgress struct {
-	workers     int
 	started     time.Time
-	active      map[int]time.Time
 	done, total int
-	samples     int
-	totalTime   time.Duration
 	lastUpdate  time.Time
 	remaining   time.Duration
-}
-
-func (p *reviewProgress) mean() time.Duration {
-	return p.totalTime / time.Duration(p.samples)
 }
 
 // Count down the previous estimate before blending the latest prediction.
@@ -34,38 +26,13 @@ func (p *reviewProgress) smooth(now time.Time, estimate time.Duration) time.Dura
 }
 
 func (p *reviewProgress) eta(now time.Time) string {
-	if p.samples == 0 {
+	if p.done == 0 {
 		return ""
 	}
 	if p.done == p.total {
 		return "0s"
 	}
-	mean := p.mean()
-	slots := make([]time.Duration, p.workers)
-	queued := p.total - p.done - len(p.active)
-	var longest, excess time.Duration
-	i := 0
-	for _, start := range p.active {
-		elapsed := now.Sub(start)
-		longest = max(longest, elapsed)
-		excess += max(0, elapsed-mean)
-		slots[i] = max(0, mean-elapsed)
-		i++
-	}
-	if queued == 0 && longest >= mean {
-		p.lastUpdate = time.Time{}
-		return "--"
-	}
-	// Active batches contribute at least the mean or their elapsed time,
-	// whichever is greater. Only queued work uses this adjusted average.
-	queuedMean := mean + excess/time.Duration(p.samples+len(p.active))
-	// Each full round adds one average batch per worker. The earliest
-	// available workers take the remaining batches.
-	slices.Sort(slots)
-	remaining := slots[len(slots)-1] + time.Duration(queued/p.workers)*queuedMean
-	if extra := queued % p.workers; extra > 0 {
-		remaining = slots[extra-1] + time.Duration(queued/p.workers+1)*queuedMean
-	}
+	remaining := time.Duration(float64(now.Sub(p.started)) * float64(p.total-p.done) / float64(p.done))
 	return max(time.Second, p.smooth(now, remaining).Round(time.Second)).String()
 }
 
@@ -98,7 +65,7 @@ func runReviews(w io.Writer, jobs []*reviewBatch, command []string, concurrency 
 		return
 	}
 	order, chars := reviewQueue(jobs)
-	p := reviewProgress{workers: min(concurrency, len(jobs)), started: time.Now(), active: map[int]time.Time{}, total: len(jobs)}
+	p := reviewProgress{started: time.Now(), total: len(jobs)}
 	var ticks <-chan time.Time
 	if debug || isTerminal(w) {
 		ticker := time.NewTicker(time.Second)
@@ -119,18 +86,20 @@ func runReviews(w io.Writer, jobs []*reviewBatch, command []string, concurrency 
 	show()
 	type event struct {
 		index    int
-		at       time.Time
-		finished bool
+		start    time.Time
+		duration time.Duration
 	}
 	events := make(chan event)
 	go func() {
-		runWorkers(p.workers, len(jobs), func(i int) {
-			events <- event{i, time.Now(), false}
+		runWorkers(min(concurrency, len(jobs)), len(jobs), func(i int) {
+			start := time.Now()
 			jobs[order[i]].run(command)
-			events <- event{i, time.Now(), true}
+			events <- event{i, start, time.Since(start)}
 		})
 		close(events)
 	}()
+	var samples int
+	var totalTime time.Duration
 	for {
 		select {
 		case <-ticks:
@@ -139,27 +108,19 @@ func runReviews(w io.Writer, jobs []*reviewBatch, command []string, concurrency 
 			if !ok {
 				return
 			}
-			if !e.finished {
-				p.active[e.index] = e.at
-				continue
-			}
-			duration := e.at.Sub(p.active[e.index])
-			b := jobs[order[e.index]]
-			if b.err == nil {
-				p.samples++
-				p.totalTime += duration
-			}
 			if debug {
+				b := jobs[order[e.index]]
 				status := b.verdict
 				if b.err != nil {
 					status = "ERROR"
 				}
-				fmt.Fprintf(w, "debug skill=%s batch=%d chars=%d start=%.3fs duration=%.3fs status=%s\n", b.name, b.Number, chars[e.index], p.active[e.index].Sub(p.started).Seconds(), duration.Seconds(), status)
+				fmt.Fprintf(w, "debug skill=%s batch=%d chars=%d start=%.3fs duration=%.3fs status=%s\n", b.name, b.Number, chars[e.index], e.start.Sub(p.started).Seconds(), e.duration.Seconds(), status)
 				if b.err == nil {
-					fmt.Fprintf(w, "debug samples=%d mean=%.3fs\n", p.samples, p.mean().Seconds())
+					samples++
+					totalTime += e.duration
+					fmt.Fprintf(w, "debug samples=%d mean=%.3fs\n", samples, totalTime.Seconds()/float64(samples))
 				}
 			}
-			delete(p.active, e.index)
 			p.done++
 			show()
 			if p.done == p.total {
