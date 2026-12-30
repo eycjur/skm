@@ -50,7 +50,7 @@ func TestMeanETA(t *testing.T) {
 		t.Fatal(got)
 	}
 	p.total = 5
-	if got := p.eta(now.Add(6 * time.Second)); got != "-- (longest 12s)" {
+	if got := p.eta(now.Add(6 * time.Second)); got != "--" {
 		t.Fatal(got)
 	}
 }

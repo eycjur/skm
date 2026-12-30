@@ -54,10 +54,7 @@ func (p *reviewProgress) eta(now time.Time) string {
 	}
 	if queued == 0 && longest >= mean {
 		p.lastUpdate = time.Time{}
-		if longest < time.Second {
-			return "--"
-		}
-		return fmt.Sprintf("-- (longest %s)", longest.Truncate(time.Second))
+		return "--"
 	}
 	// Active batches contribute at least the mean or their elapsed time,
 	// whichever is greater. Only queued work uses this adjusted average.
