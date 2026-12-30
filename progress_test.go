@@ -16,42 +16,17 @@ func TestReviewQueue(t *testing.T) {
 	}
 }
 
-func TestReviewModel(t *testing.T) {
-	var samples []reviewSample
-	for i := 1; i <= 12; i++ {
-		samples = append(samples, reviewSample{100 * i, time.Duration(10+2*i) * time.Second})
-	}
-	if base, slope := fitReviewTime(samples[:3]); base != float64(10*time.Second) || slope != float64(20*time.Millisecond) {
-		t.Fatal(base, slope)
-	}
-	if base, slope := fitReviewTime(samples); base != float64(10*time.Second) || slope != float64(20*time.Millisecond) {
-		t.Fatal(base, slope)
-	}
-	for i := range samples {
-		samples[i].chars = 1
-	}
-	if base, slope := fitReviewTime(samples); base != float64(23*time.Second) || slope != 0 {
-		t.Fatal(base, slope)
-	}
-}
-
 func TestSmoothedETA(t *testing.T) {
 	now := time.Now()
-	p := reviewProgress{workers: 8, started: now, total: 5, chars: []int{-1, -1, -1, 1000, 500}, active: map[int]time.Time{3: now, 4: now}}
-	for i := 1; i <= 3; i++ {
-		if strings.Contains(p.line(now), "ETA") {
-			t.Fatal("early estimate", p.done)
-		}
-		p.done++
-		p.samples = append(p.samples, reviewSample{i * 100, time.Duration(10+2*i) * time.Second})
+	p := reviewProgress{workers: 2, started: now, total: 5}
+	if strings.Contains(p.line(now), "ETA") {
+		t.Fatal("estimate before first result")
 	}
-	if got := p.line(now); got != "AI 60.0% (3/5) elapsed 0s ETA 30s" {
+	p.done, p.samples, p.totalTime = 1, 1, 10*time.Second
+	if got := p.line(now); got != "AI 20.0% (1/5) elapsed 0s ETA 20s" {
 		t.Fatal(got)
 	}
-	if got := p.eta(now.Add(time.Second)); got != "29s" {
-		t.Fatal(got)
-	}
-	if got := p.smooth(now.Add(2*time.Second), 48*time.Second); got != 32*time.Second {
+	if got := p.smooth(now.Add(time.Second), 29*time.Second); got != 21*time.Second {
 		t.Fatal(got)
 	}
 	p.done = p.total
@@ -60,46 +35,23 @@ func TestSmoothedETA(t *testing.T) {
 	}
 }
 
-func TestQueuedAndOverdueReviews(t *testing.T) {
+func TestMeanETA(t *testing.T) {
 	now := time.Now()
-	p := reviewProgress{workers: 8, done: 3, total: 16, chars: []int{-1, -1, -1, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 100}, samples: []reviewSample{{100, 10 * time.Second}, {200, 20 * time.Second}, {300, 30 * time.Second}}}
-	if got := p.eta(now); got != "1m0s" {
+	// Two valid completions and one error. The average is 10 seconds.
+	p := reviewProgress{workers: 2, done: 3, total: 8, samples: 2, totalTime: 20 * time.Second,
+		active: map[int]time.Time{3: now.Add(-6 * time.Second), 4: now.Add(-2 * time.Second)}}
+	// The workers have 4s and 8s left. Three queued batches finish at 14s, 18s and 24s.
+	if got := p.eta(now); got != "24s" {
 		t.Fatal(got)
-	}
-	p.workers = defaultAIConcurrency
-	p.lastUpdate = time.Time{}
-	if got := p.eta(now); got != "40s" {
-		t.Fatal(got)
-	}
-	p.done = 15
-	p.active = map[int]time.Time{15: now.Add(-32 * time.Second)}
-	if got := p.eta(now); got != "-- (longest 32s)" {
-		t.Fatal(got)
-	}
-}
-
-func TestActiveReviewsCorrectEarlyETA(t *testing.T) {
-	now := time.Now()
-	// Three short completions, eight active jobs, and sixteen queued.
-	p := reviewProgress{workers: 8, total: 27, done: 3, chars: make([]int, 27), samples: []reviewSample{{100, 10 * time.Second}, {100, 10 * time.Second}, {100, 10 * time.Second}}, active: map[int]time.Time{}}
-	p.chars[0], p.chars[1], p.chars[2] = -1, -1, -1
-	for i := 3; i < p.total; i++ {
-		p.chars[i] = 100
-		if i < 3+p.workers {
-			p.active[i] = now.Add(-20 * time.Second)
-		}
-	}
-	// 80s of excess over 110s of modeled work raises each of two queued
-	// waves to 17.27s, plus one tick for still-busy workers.
-	if got := p.eta(now); got != "36s" {
-		t.Fatalf("unexpected estimate: %s", got)
 	}
 	p.lastUpdate = time.Time{}
-	if got := p.eta(now.Add(-15 * time.Second)); got != "25s" {
-		t.Fatalf("early jobs distorted forecast: %s", got)
+	p.total = 7
+	if got := p.eta(now); got != "18s" {
+		t.Fatal(got)
 	}
-	if len(p.samples) != 3 {
-		t.Fatal("recorded active jobs as completed")
+	p.total = 5
+	if got := p.eta(now.Add(6 * time.Second)); got != "-- (longest 12s)" {
+		t.Fatal(got)
 	}
 }
 
@@ -117,7 +69,7 @@ func TestDebugReviewLog(t *testing.T) {
 			t.Fatal(log)
 		}
 	}
-	for _, want := range []string{"duration=", "status=WARN", "samples=3 intercept=", "slope=", "s/char", "ETA 0s"} {
+	for _, want := range []string{"duration=", "status=WARN", "samples=1 mean=", "samples=4 mean=", "ETA 0s"} {
 		if !strings.Contains(log, want) {
 			t.Fatal(log)
 		}

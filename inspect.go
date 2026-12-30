@@ -264,7 +264,7 @@ func runWorkers(limit, count int, work func(int)) {
 	wg.Wait()
 }
 
-const batchBytes = 384 * 1024
+const batchBytes = 512 * 1024
 
 type reviewBatch struct {
 	name    string
